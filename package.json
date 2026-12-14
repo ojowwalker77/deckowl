@@ -1,0 +1,28 @@
+{
+  "name": "deckowl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Every PR opened in his name becomes a card: tear open a pack per repo, judge each one on its intention.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "vitest run",
+    "shots": "node scripts/screenshots.mjs http://localhost:4173/",
+    "live-check": "node scripts/live-check.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@fontsource/alegreya-sans": "^5.0.0",
+    "@fontsource/grenze-gotisch": "^5.0.0",
+    "@fontsource/texturina": "^5.0.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.187.0",
+    "typescript": "^7.0.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.0.0"
+  }
+}
