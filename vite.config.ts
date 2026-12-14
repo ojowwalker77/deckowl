@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 // It runs in a sandboxed frame, so the bundle is one classic script (no module
 // loading, no cross-origin attributes) and the fonts are inlined into the CSS.
 function artifactShape(): Plugin {
-  const deck = () => readFileSync(new URL('./src/data/sample-cards.json', import.meta.url));
+  const deck = () => readFileSync(new URL('./src/core/sample-cards.json', import.meta.url));
   return {
     name: 'artifact-shape',
     transformIndexHtml: {

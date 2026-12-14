@@ -32,10 +32,9 @@ Claude (when asked, or a scheduled task) ──► applies on GitHub, sets done:
 ```
 
 - `src/gl/`: three.js scene and the custom GLSL shaders for the card (stone, window diorama, foil, gem, burn), the foil pack and its tear, the backdrop (reveal light, daybreak) and GPU particles.
-- `src/state/store.ts`: every decision, undo and send, with no rendering. Decisions are tied to the PR's revision, so a reworked PR returns as a new card.
-- `src/data/live.ts`: reads cards and decisions from the artifact database. With no cards there yet, the page shows the sample in `src/data/sample-cards.json`.
+- `src/core/`: everything that is not drawing: what a card is, the decision rules, the database and sending. Its API and rules are in [docs/CONTRACT.md](docs/CONTRACT.md); the UI talks only to `openSession()`. Decisions are tied to the PR's revision, so a reworked PR returns as a new card. With no cards in the database yet, the page shows the sample in `src/core/sample-cards.json`.
 - `src/ui/hud.ts`: the HTML around the canvas: tabs, action buttons, sheets, the summary binder.
-- `CLAUDE-INSTRUCTION.md`: the contract every Claude session follows. `scripts/setup-script.sh` installs it into a cloud environment's sessions (it is generated from the instruction; keep them in step).
+- `CLAUDE-INSTRUCTION.md`: what every Claude session does: writes a card for each PR it opens, applies sent decisions, and keeps the deck true. `scripts/setup-script.sh` installs it into a cloud environment's sessions (it is generated from the instruction; keep them in step).
 
 Gestures: swipe across the pack's top to tear it; tap a glowing card to turn it; swipe right to merge, left to close, up to send back. On a keyboard: Enter to open or turn, ← → ↑ to decide, Z to undo, 1–9 to switch packs.
 
@@ -44,10 +43,10 @@ Gestures: swipe across the pack's top to tear it; tap a glowing card to turn it;
 ```
 npm install
 npm run dev          # http://localhost:5173 (sample cards); /lab.html is the art sheet
-npm test             # store and data rules
+npm test             # the core: decision rules, data, saving
 npm run build        # dist/: index.html, app.js, app.css, cards.json
 npm run shots        # drives the built page like a thumb, saves screenshots to shots/
-node scripts/live-check.mjs   # the database contract, against a stand-in database
+npm run live-check   # the database contract, against a stand-in database (needs the preview on :4173)
 ```
 
 Publish `dist/` as the artifact's files (index.html, app.js, app.css, cards.json) to keep the same link.

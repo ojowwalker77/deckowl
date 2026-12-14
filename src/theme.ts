@@ -1,4 +1,4 @@
-import type { PR, TierName } from './types';
+import type { PR, TierName } from './core/types';
 
 /*
  * Art direction: "The Lode".

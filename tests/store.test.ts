@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { docId, normalizeDeck, sampleDeck } from '../src/data/deck';
-import { decisionsPayload, decisionsText, Store } from '../src/state/store';
+import { docId, normalizeDeck, sampleDeck } from '../src/core/deck';
+import { decisionsPayload, decisionsText, Store } from '../src/core/store';
 
 class Mem {
   data = new Map<string, string>();

@@ -1,8 +1,8 @@
-import { checksLabel, flagFor, plural } from '../data/flags';
-import { prUrl } from '../data/deck';
-import type { Store } from '../state/store';
+import { checksLabel, flagFor, plural } from '../core/flags';
+import { prUrl } from '../core/deck';
+import type { Store } from '../core/store';
 import { TIER } from '../theme';
-import type { Action, PR } from '../types';
+import type { Action, PR } from '../core/types';
 
 export type Phase = 'sealed' | 'opening' | 'cards' | 'done' | 'dawn';
 
@@ -42,7 +42,6 @@ export class Hud {
   private state: HudState = { phase: 'sealed', card: null, ready: false, waiting: false };
   private toastTimer = 0;
   private sheetKind: '' | 'changes' | 'review' = '';
-  canSendToClaude = false;
   /** decisions go to the artifact's database */
   live = false;
 
@@ -290,8 +289,8 @@ export class Hud {
     this.openSheet('review', `<h2 id="sheet-title">${plural(pending.length, 'decision')}</h2>
 <p class="sub">${left ? `${plural(left, 'card')} still undecided. ` : ''}Nothing changes on GitHub until you send these.</p>
 <ul class="list">${rows}</ul>
-<p class="status" role="status">${sample ? 'These are sample cards: sending only plays the ending.' : this.live || this.canSendToClaude ? 'Claude applies them on GitHub once they are sent.' : 'Copy these and paste them into your chat with Claude.'}</p>
-<div class="row"><button class="big quiet" data-copy>Copy</button>${sample ? '<button class="big" data-go>Finish the sample</button>' : this.live || this.canSendToClaude ? `<button class="big" data-go>Send ${plural(pending.length, 'decision')}</button>` : ''}</div>`);
+<p class="status" role="status">${sample ? 'These are sample cards: sending only plays the ending.' : 'Claude applies them on GitHub once they are sent.'}</p>
+<div class="row"><button class="big quiet" data-copy>Copy</button>${sample ? '<button class="big" data-go>Finish the sample</button>' : `<button class="big" data-go>Send ${plural(pending.length, 'decision')}</button>`}</div>`);
   }
   sendFailed() {
     this.status('These were not saved. Check your connection and send again, or copy them into your chat with Claude.');

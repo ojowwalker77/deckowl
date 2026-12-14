@@ -1,4 +1,4 @@
-import type { Checks, Deck, PR, Project, TierName } from '../types';
+import type { Checks, Deck, PR, Project, TierName } from './types';
 import sampleJson from './sample-cards.json';
 
 export const TIERS: TierName[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];

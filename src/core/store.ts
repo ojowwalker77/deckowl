@@ -1,4 +1,4 @@
-import type { Action, Decision, Deck, PR } from '../types';
+import type { Action, Decision, Deck, PR } from './types';
 
 export interface Storage {
   getItem(k: string): string | null;

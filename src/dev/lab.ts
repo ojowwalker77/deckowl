@@ -1,6 +1,6 @@
 // Art review sheet: every tier side by side, plus the card back.
 // Open with ?lab (or ?lab&scenes for the eight dioramas). Not linked from the app.
-import { sampleDeck } from '../data/deck';
+import { sampleDeck } from '../core/deck';
 import { CardView, pose } from '../gl/card';
 import { paintBack } from '../gl/face';
 import { PackView } from '../gl/pack';

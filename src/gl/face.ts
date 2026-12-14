@@ -1,6 +1,6 @@
-import { checksLabel, flagFor, plural } from '../data/flags';
+import { checksLabel, flagFor, plural } from '../core/flags';
 import { FONT, TIER } from '../theme';
-import type { PR } from '../types';
+import type { PR } from '../core/types';
 
 // Card faces are painted on a 2D canvas (type, panels) and handed to the card
 // shader with a mask that says where the window, the metal inlay and the gem

@@ -5,9 +5,10 @@ import { CardView, CARD_H, CARD_W, pose, type Pose } from './gl/card';
 import { paintBack } from './gl/face';
 import { PackView, PH, PW } from './gl/pack';
 import type { Stage } from './gl/stage';
-import { decisionsPayload, decisionsText, type Store } from './state/store';
+import type { Session } from './core/session';
+import type { Store } from './core/store';
 import { ACTION_COLOR, hex, projectLook, TIER, type RGB } from './theme';
-import type { Action, PR } from './types';
+import type { Action, PR } from './core/types';
 import { Hud, type Phase } from './ui/hud';
 
 type CardState = 'none' | 'arriving' | 'facedown' | 'revealing' | 'ready';
@@ -17,14 +18,6 @@ const BASE_MOOD: RGB = [0.75, 0.36, 0.22];
 const STACK = 3;
 const stackPose = (i: number): Pose =>
   pose({ x: (i % 2 ? -1 : 1) * 0.014 * i, y: -0.034 * i, z: -0.06 * i, rz: (i % 2 ? 1 : -1) * 0.022 * i, ry: Math.PI, s: 1 - 0.018 * i });
-
-interface Room {
-  canSendToClaudeSession?: () => Promise<string>;
-  sendToClaudeSession: (data: unknown, opts?: unknown) => Promise<unknown>;
-}
-
-/** Delivers sent decisions. Resolves once they are safely stored. */
-export type Sender = (pending: { pr: PR; decision: import('./types').Decision }[]) => Promise<void>;
 
 interface Drag {
   id: number;
@@ -58,13 +51,15 @@ export class Game {
   private mood: RGB = [...BASE_MOOD];
   private legend = false;
   private emberClock = 0;
-  private room: Room | null = null;
   private raysOwner = {};
   private ringOwner = {};
   private epoch = 0; // bumps whenever the scene is rebuilt, so stale animations stop
   reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  constructor(private stage: Stage, private store: Store, private sfx: Sfx, root: HTMLElement, private sender: Sender | null = null) {
+  private store: Store;
+
+  constructor(private stage: Stage, private session: Session, private sfx: Sfx, root: HTMLElement) {
+    const store = (this.store = session.store);
     CardView.setBack(paintBack(), stage.renderer);
     const mk = () => {
       const c = new CardView(stage.renderer, stage.light);
@@ -93,7 +88,7 @@ export class Game {
       reopen: (key) => this.reopen(key),
       review: () => this.hud.openReview(),
       send: () => this.send(),
-      copy: () => this.copy(),
+      copy: () => navigator.clipboard.writeText(session.text()).then(() => true, () => false),
       mute: () => {
         sfx.setMuted(!sfx.muted);
         if (!sfx.muted) {
@@ -121,7 +116,6 @@ export class Game {
     addEventListener('resize', () => this.fit());
     new ResizeObserver(() => this.fit()).observe(root);
     this.sync();
-    this.connect();
   }
 
   private fit() {
@@ -553,49 +547,16 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ sending
-  private connect() {
-    const use = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude?.use;
-    if (!use) return;
-    void use('room').then(async (r) => {
-      const room = r as Room | null;
-      if (!room?.sendToClaudeSession) return;
-      this.room = room;
-      const can = await room.canSendToClaudeSession?.().catch(() => 'off');
-      this.hud.canSendToClaude = can === 'available';
-    }, () => {});
-  }
-
-  private copy(): Promise<boolean> {
-    const text = decisionsText(this.store.deck, this.store.pending());
-    return navigator.clipboard.writeText(text).then(() => true, () => false);
-  }
-
-  /** The only place anything leaves the page. */
+  /** The only place anything leaves the page, and it goes through the session. */
   private send() {
-    const { store } = this;
-    const pending = store.pending();
-    if (!pending.length) return;
-    const done = () => {
-      const n = pending.length;
+    this.session.send().then((n) => {
+      if (!n) return;
       this.hud.closeSheet();
-      store.markSent();
-      if (store.allSent()) this.dawn(n);
+      if (this.store.allSent()) this.dawn(n);
       else {
         this.sync();
         this.hud.toast(`${n} sent`);
       }
-    };
-    if (store.deck.sample) return done(); // sample cards never leave the page
-    const extra = this.room && this.hud.canSendToClaude
-      ? this.room.sendToClaudeSession(decisionsPayload(store.deck, pending), { deliver: 'send' }).catch(() => {})
-      : Promise.resolve();
-    if (!this.sender) {
-      if (!this.room || !this.hud.canSendToClaude) return this.hud.sendFailed();
-      return void extra.then(done);
-    }
-    this.sender(pending).then(() => {
-      void extra;
-      done();
     }, () => this.hud.sendFailed());
   }
 

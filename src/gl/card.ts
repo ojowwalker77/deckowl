@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hex, sceneFor, seedFor, TIER } from '../theme';
-import type { PR } from '../types';
+import type { PR } from '../core/types';
 import { FACE_H, FACE_W, GEM, makeCanvas, paintFace, WIN } from './face';
 import { NOISE, SCENE, STONE } from './glsl';
 
