@@ -46,18 +46,18 @@ Delete prs/<id> and decisions/<id>. The database only holds open PRs.
 
 ## 3. Applying his decisions: when he asks ("apply my DeckOwl decisions"), or a scheduled task does
 1. db_query collection "decisions" where sent == true and done == false.
-2. For each, gh pr view it. If it is no longer open, do step 2. If headRefOid differs from the decision's rev,
-   do nothing on GitHub: delete decisions/<id> and rewrite the card (step 1), so he decides on what is there now.
+2. For each, gh pr view it. If it is no longer open, do section 2. If headRefOid differs from the decision's rev,
+   do nothing on GitHub: delete decisions/<id> and rewrite the card (section 1), so he decides on what is there now.
 3. merge: gh pr merge <number> --repo <repo> with the repo's usual method (--squash, --merge or --rebase).
    close: gh pr close <number> --repo <repo>.
-   changes: gh pr comment with his note, then rework the PR to do what it asks; the push means a new card (step 1).
+   changes: gh pr comment with his note, then rework the PR to do what it asks; the push means a new card (section 1).
 4. After a merge or close: delete prs/<id> and decisions/<id>. After changes: merge {done: true, result: "<one line>"}.
    If GitHub refuses (conflict, branch protection): delete decisions/<id> and set the card's note to why, in plain
    words ("It can't merge: main changed under it"). The card returns to his deck with the reason on it.
 Never act on a decision that is not sent. Nothing reaches GitHub until he sends.
 
-## 4. Keeping the deck true (part of every run of step 3)
-- For every card in prs: if its PR is no longer open, do step 2. If headRefOid moved, rewrite the card (step 1).
+## 4. Keeping the deck true (part of every run of section 3)
+- For every card in prs: if its PR is no longer open, do section 2. If headRefOid moved, rewrite the card (section 1).
 - If gh can list his PRs (gh search prs --author <his login> --state open), add a card for any open PR missing one.
 
 If the claude-artifacts tools are missing in your session, say so in your final message and give the card's fields there.
