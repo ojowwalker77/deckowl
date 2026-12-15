@@ -48,7 +48,12 @@ export class Hud {
   constructor(root: HTMLElement, private store: Store, private on: HudHandlers) {
     root.innerHTML = `
 <header class="top">
-  <span class="mark">Deck<b>Owl</b></span>
+  <span class="mark"><svg aria-hidden="true" viewBox="0 0 36 38" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M7 32 1 7 21 2l1 4M10 34 7 7l21-2v3"/>
+    <rect x="12" y="10" width="21" height="26" rx="2" transform="rotate(5 22 23)" fill="currentColor"/>
+    <path d="M15 17l8 3 7-2-2 8-6 5-5-6z" fill="#142319" stroke="none"/>
+    <path d="M20 23h.1m5 .45h.1" stroke-width="2.8" stroke-linecap="round"/>
+  </svg>DeckOwl</span>
   <nav class="tabs" role="tablist" aria-label="Projects" data-el="tabs"></nav>
   <button class="snd" data-el="snd" aria-label="Sound" aria-pressed="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cross" d="M17 9.5l5 5M22 9.5l-5 5"/></svg>
@@ -62,13 +67,13 @@ export class Hud {
 <footer class="bottom">
   <p class="hint" data-el="hint"></p>
   <div class="acts" data-el="acts" hidden>
-    <button class="act close" data-act="close" aria-keyshortcuts="ArrowLeft"><span class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>Close</button>
-    <button class="act changes" data-act="changes" aria-keyshortcuts="ArrowUp"><span class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/></svg></span>Send back</button>
-    <button class="act merge" data-act="merge" aria-keyshortcuts="ArrowRight"><span class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Merge</button>
+    <button class="act close" data-act="close" aria-keyshortcuts="ArrowLeft"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>Close<kbd aria-hidden="true">←</kbd></button>
+    <button class="act changes" data-act="changes" aria-keyshortcuts="ArrowUp"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/></svg></span>Send back<kbd aria-hidden="true">↑</kbd></button>
+    <button class="act merge" data-act="merge" aria-keyshortcuts="ArrowRight"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Merge<kbd aria-hidden="true">→</kbd></button>
   </div>
   <div class="tray">
-    <button class="undo" data-el="undo" hidden>Undo</button>
-    <a class="gh" data-el="gh" target="_blank" rel="noopener" hidden>View on GitHub</a>
+    <button class="undo" data-el="undo" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+    <a class="gh" data-el="gh" target="_blank" rel="noopener" hidden>View on GitHub<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
     <button class="send" data-el="send" hidden></button>
   </div>
 </footer>
@@ -164,7 +169,7 @@ export class Hud {
       merge.disabled = !can;
       merge.title = can ? '' : flagFor(state.card!)?.text ?? '';
     } else if (state.phase === 'sealed') {
-      el.hint.textContent = 'Swipe across the top to tear it open';
+      el.hint.innerHTML = '<span>Swipe across the top to open</span><kbd>or press Enter</kbd>';
     } else if (inCards && state.waiting) {
       el.hint.textContent = 'This one glows. Tap to turn it over.';
     } else el.hint.textContent = '';
@@ -279,7 +284,7 @@ export class Hud {
 <label class="sr" for="note">What should change</label>
 <textarea id="note" placeholder="What should change?">${esc(pre)}</textarea>
 <div class="sugs">${SUGGESTIONS.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-<div class="row"><button class="big quiet" data-shut>Keep it in hand</button><button class="big go" data-sendback="${esc(pr.key)}">Send back</button></div>`);
+<div class="row"><button class="big quiet" data-shut>Keep it in hand</button><button class="big go" data-sendback="${esc(pr.key)}">Send back<kbd aria-hidden="true">↑</kbd></button></div>`);
   }
   openReview() {
     const { store } = this;

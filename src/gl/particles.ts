@@ -11,12 +11,20 @@ attribute vec3 aColor;
 uniform float uTime,uPx;
 varying vec3 vColor;
 varying float vAge;
+varying vec2 vAxis;
 void main(){
   float t=uTime-aLife.x;
+  if(t<0.||t>aLife.y){
+    gl_Position=vec4(2.,2.,2.,1.);
+    gl_PointSize=1.;
+    return;
+  }
   float age=t/aLife.y;
   vAge=age;
   vColor=aColor;
-  float k=aLife.w;
+  float k=max(.001,aLife.w);
+  vec2 velocity=aVel.xy*exp(-k*t)-vec2(0.,1.1*t)*step(.5,k);
+  vAxis=length(velocity)>.001?normalize(velocity):vec2(1.,0.);
   vec3 pos=position+aVel*(1.-exp(-k*t))/k+vec3(0.,-.55*t*t,0.)*step(.5,k);
   vec4 mv=modelViewMatrix*vec4(pos,1.);
   gl_Position=projectionMatrix*mv;
@@ -26,13 +34,18 @@ void main(){
 const FRAG = /* glsl */ `
 precision mediump float;
 varying vec3 vColor;varying float vAge;
+varying vec2 vAxis;
 void main(){
   if(vAge<0.||vAge>1.)discard;
   vec2 p=gl_PointCoord-.5;float d=length(p);
-  float core=smoothstep(.5,0.,d);core*=core;
-  float cross=max(smoothstep(.05,0.,abs(p.x)),smoothstep(.05,0.,abs(p.y)))*smoothstep(.5,.1,d);
-  float a=(core+cross*.6)*(1.-vAge*vAge);
-  gl_FragColor=vec4(vColor*a,a);
+  vec2 axis=vec2(dot(vAxis,p),dot(vec2(-vAxis.y,vAxis.x),p));
+  float trail=length(axis*vec2(1.,mix(4.,1.,smoothstep(0.,.5,vAge))));
+  float core=1.-smoothstep(.0,.29,trail);
+  float halo=exp(-d*d*17.)*.22;
+  float twinkle=pow(.5+.5*cos(vAge*15.+vAxis.x*7.),3.);
+  float arms=exp(-min(abs(axis.x),abs(axis.y))*42.)*(1.-smoothstep(.06,.5,d));
+  float a=(core+halo+arms*twinkle*.85)*(1.-smoothstep(.22,1.,vAge));
+  gl_FragColor=vec4(mix(vColor,vec3(1.),core*.52)*a,a);
 }`;
 
 export class Particles {

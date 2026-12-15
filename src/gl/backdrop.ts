@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import table from './table.webp';
 import { NOISE } from './glsl';
 
-// Everything behind the cards: the cave dark, the light a reveal throws,
+// Everything behind the cards: the desk, the light a reveal throws,
 // and the daybreak that comes when every decision is sent.
 const FRAG = /* glsl */ `
 precision highp float;
+uniform sampler2D uTable;
 uniform vec2 uRes,uCenter;
 uniform float uTime,uScale,uRays,uRing,uFlash,uDawn,uDim,uPool;
 uniform vec3 uMood,uRayColor;
@@ -17,17 +19,13 @@ void main(){
   vec2 p=(frag-uCenter)/uScale;          // card-sized units around the card
   float r=length(p);float a=atan(p.y,p.x);
 
-  // warm dark, never navy
-  vec3 col=mix(vec3(.045,.03,.038),vec3(.018,.014,.022),uv.y);
-  float haze=fbm(vec2(uv.x*asp*1.6,uv.y*1.6)+vec2(uTime*.012,-uTime*.008));
-  col+=uMood*haze*haze*.08;
-  // rock glints, far away
-  vec2 g=frag/uRes.y*46.;vec2 gi=floor(g);float gh=h21(gi);
-  float glint=smoothstep(.09,0.,length(fract(g)-.5-(h22(gi)-.5)*.6))*step(.93,gh);
-  col+=mix(uMood,vec3(1.),.5)*glint*(.25+.25*sin(uTime*1.4+gh*60.))*(.4+haze);
-  // light pooled behind whatever he is holding
-  col+=uMood*exp(-r*r*.5)*.2*uPool;
-
+  // Preserve the scale of the watch and feather as the viewport changes.
+  vec2 crop=vec2(min(asp*1.08,1.),min(1.08/asp,1.));
+  vec3 col=texture2D(uTable,(uv-.5)*crop+.5).rgb;
+  col*=vec3(.9,1.04,1.13);
+  col+=uMood*exp(-r*r*1.5)*.055*uPool;
+  float edge=min(uv.y,1.-uv.y);
+  col*=mix(.39,1.,smoothstep(.0,.22,edge));
   // reveal light
   if(uRays>.001){
     float n=fbm2(vec2(a*3.,uTime*.25));
@@ -64,8 +62,8 @@ void main(){
 
   col*=1.-uDim*.6;
   col+=uFlash*vec3(1.,.93,.78);
-  vec2 vv=uv-.5;col*=1.-dot(vv,vv)*.8;
-  col+=(h21(frag+fract(uTime)*91.)-.5)*.012;   // kills banding
+  vec2 vv=uv-.5;col*=1.-dot(vv,vv)*.38;
+  col+=(h21(frag)-.5)*.012;   // kills banding
   gl_FragColor=vec4(col,1.);
 }`;
 
@@ -74,6 +72,7 @@ export class Backdrop {
   readonly u: Record<string, THREE.IUniform>;
   constructor() {
     this.u = {
+      uTable: { value: new THREE.TextureLoader().load(table) },
       uRes: { value: new THREE.Vector2(1, 1) }, uCenter: { value: new THREE.Vector2() },
       uTime: { value: 0 }, uScale: { value: 300 },
       uRays: { value: 0 }, uRing: { value: 0 }, uFlash: { value: 0 }, uDawn: { value: 0 }, uDim: { value: 0 }, uPool: { value: 1 },

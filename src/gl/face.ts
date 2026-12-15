@@ -471,38 +471,89 @@ export function paintBack(): HTMLCanvasElement {
 export const PACK_W = 800;
 export const PACK_H = 1240;
 
-/** A pack's label. R: sigil lines, G: lettering, B: the dark band behind the lettering. */
+/** Foil printing plates: red for metal, green for ivory and blue for shadow ink. */
 export function paintPack(c: HTMLCanvasElement, name: string, sigilId: number, count: number, sample: boolean) {
   const ctx = c.getContext('2d')!;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.save();
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, PACK_W, PACK_H);
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = '#f00';
-  ctx.fillStyle = '#f00';
-  sigil(ctx, sigilId, 400, 560, 220, 9);
-  // band
-  const band = ctx.createLinearGradient(0, 800, 0, 1090);
-  band.addColorStop(0, '#000000');
-  band.addColorStop(0.25, '#0000ff');
-  band.addColorStop(0.8, '#0000ff');
-  band.addColorStop(1, '#000000');
-  ctx.fillStyle = band;
-  ctx.fillRect(0, 800, PACK_W, 290);
-  ctx.fillStyle = '#0f0';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  let size = 200;
-  do {
-    ctx.font = `700 ${size}px ${FONT.display}`;
-    size -= 8;
-  } while (ctx.measureText(name).width > 640 && size > 80);
-  ctx.fillText(name, 400, 975);
-  ctx.font = `700 40px ${FONT.body}`;
-  spaced(ctx, 9);
-  ctx.fillText((count ? plural(count, 'card') : 'empty').toUpperCase() + (sample ? ' · SAMPLE' : ''), 404, 1046);
-  spaced(ctx, 0);
-  ctx.font = `500 60px ${FONT.display}`;
-  ctx.fillText('DeckOwl', 400, 262);
+  const gold = '#f00', ink = '#00e', ivory = '#0f0';
+  const path = (d: string, fill: string, width = 0) => {
+    const p = new Path2D(d);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(p); }
+    if (width) { ctx.strokeStyle = gold; ctx.lineWidth = width; ctx.stroke(p); }
+  };
+  const disc = (x: number, y: number, r: number, color: string, width = 0) => {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (color) { ctx.fillStyle = color; ctx.fill(); }
+    if (width) { ctx.strokeStyle = gold; ctx.lineWidth = width; ctx.stroke(); }
+  };
+  const star = (x: number, y: number, r: number) => {
+    ctx.save(); ctx.translate(x,y); ctx.scale(r,r);
+    path('M0 -1 Q.07 -.08 .72 0 Q.07 .08 0 1 Q-.07 .08 -.72 0 Q-.07 -.08 0 -1',gold);
+    ctx.restore();
+  };
+  ctx.translate(400, 0);
+  ctx.strokeStyle = ivory; ctx.lineWidth = 3; ctx.setLineDash([12,10]);
+  ctx.beginPath(); ctx.moveTo(-350,124); ctx.lineTo(350,124); ctx.stroke(); ctx.setLineDash([]);
+  path('M-400 104 L-356 124 -400 144 M400 104 L356 124 400 144',ivory);
+  path('M-333 211 L-283 161 H283 L333 211 V1062 L283 1112 H-283 L-333 1062Z','',4);
+  path('M-318 216 L-278 176 H278 L318 216 V1057 L278 1097 H-278 L-318 1057Z','',1.8);
+  let seed = 53 + sigilId;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i=0;i<180;i++) disc(rand()*608-304,272+rand()*539,1+rand()*2,'#f009');
+  for (const side of [-1,1]) {
+    ctx.save(); ctx.scale(side,1);
+    star(273,231,27); star(229,318,13); star(281,399,32); star(257,734,21); star(287,658,12);
+    path('M123 233 H235 L209 238 H123Z M300 1010 L281 1030 V1057 H252 L225 1082 H300Z',gold);
+    ctx.restore();
+  }
+  // A celestial dial behind the owl
+  ctx.save(); ctx.translate(0,553);
+  disc(0,0,235,'#008',4); disc(0,0,225,'',2);
+  for(let i=0;i<120;i++){
+    ctx.rotate(Math.PI/60);
+    ctx.fillStyle=gold;
+    ctx.fillRect(-1.5,-222,3,i%5?9:22);
+  }
+  disc(0,0,190,'#005',3);
+  ctx.restore();
+  star(0,307,41);
+  // Mirrored engraving. Each feather has a separate cut edge and vane.
+  for(const side of [-1,1]){
+    ctx.save(); ctx.scale(side,1);
+    path('M0 395 Q74 362 182 414 Q170 542 124 613 Q97 705 0 798',ink,6);
+    for(let i=0;i<6;i++){
+      ctx.save(); ctx.translate(i*23, -i*14);
+      path('M74 566 Q165 514 192 488 Q178 604 25 725 Q108 628 74 566Z',ink,5);
+      path('M171 531 Q154 594 73 673 Q145 583 171 531',gold);
+      ctx.restore();
+    }
+    path('M0 425 Q101 383 215 354 Q171 417 165 505 Q164 582 0 701',ink,5);
+    path('M0 457 Q78 393 204 366 Q175 413 144 427 Q172 441 147 518 Q113 593 0 633', '#004',5);
+    disc(79,494,68,ink,6); disc(79,494,51,gold); disc(79,494,31,ink);
+    disc(68,481,10,ivory);
+    path('M0 462 Q73 400 210 359 Q175 419 100 439 Q38 460 0 506Z',gold);
+    path('M0 474 Q72 425 169 390 Q126 419 72 438Z',ink);
+    path('M14 604 Q108 574 152 537 Q128 592 14 627Z M11 653 L95 607 L11 675Z M9 698 L64 662 L9 725Z',gold);
+    ctx.restore();
+  }
+  path('M0 497 L27 547 0 609 -27 547Z',gold);
+  path('M0 519 L15 547 0 583Z',ink);
+  path('M0 349 L30 398 0 441 -30 398Z',ink,4);
+  star(0,397,29);
+  const band=ctx.createLinearGradient(0,775,0,1120);
+  band.addColorStop(0,'#00f0'); band.addColorStop(.35,'#00fc'); band.addColorStop(1,'#00f5');
+  ctx.fillStyle=band; ctx.fillRect(-315,775,630,318);
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=ivory; ctx.font=`700 38px ${FONT.body}`;
+  spaced(ctx,7); ctx.fillText('DECKOWL',4,235,216); spaced(ctx,0);
+  ctx.font=`700 168px ${FONT.display}`;
+  ctx.fillText(name,0,882,557);
+  path('M-236 981 L-26 978 V984Z M236 981 L26 978 V984Z',gold);
+  star(0,981,22);
+  ctx.font=`700 36px ${FONT.body}`; spaced(ctx,6);
+  ctx.fillStyle=ivory;
+  ctx.fillText((count ? plural(count,'card') : 'empty').toUpperCase() + (sample ? ' · SAMPLE' : ''),3,1038,475);
+  ctx.restore();
 }

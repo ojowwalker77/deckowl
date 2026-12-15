@@ -18,7 +18,9 @@ const float PW=${PW.toFixed(3)};const float PH=${PH.toFixed(3)};
 float bulge(vec2 uv){
   float cy=smoothstep(.07,.24,uv.y)*smoothstep(.93,.76,uv.y);
   float cx=pow(max(sin(3.14159*uv.x),0.),.55);
-  return cx*cy*(.085-uPress*.03);
+  float seam=exp(-abs(min(uv.y,1.-uv.y)-.092)*31.);
+  float pinch=sin(uv.x*63.+uv.y*15.)+.47*sin(uv.x*117.-uv.y*11.);
+  return cx*(cy*(.085-uPress*.03)+seam*pinch*.009);
 }
 void main(){
   vUv=uv;
@@ -38,8 +40,12 @@ void main(){
       vec2 rel=vec2(p.x-px,p.y-base);
       float c=cos(th),s=sin(th);
       p.xy=vec2(px,base)+vec2(rel.x*c-rel.y*s,rel.x*s+rel.y*c);
-      p.z+=d*.28;
-      n=normalize(vec3(uDir*.25,.2,1.));
+      // A tight bend near the pull relaxes into a wave in the free strip.
+      float curl=d*6.2-uFly*4.;
+      float lift=smoothstep(0.,.18,d);
+      p.z+=d*.21+.062*lift*sin(curl);
+      p.y+=.035*lift*(1.-cos(curl));
+      n=normalize(n+vec3(uDir*(.21+.38*lift*cos(curl)),.2*lift,0.));
     }
     // and then it is gone
     float fl=uFly;
@@ -48,6 +54,13 @@ void main(){
     float a=fl*2.6*uDir;float cs=cos(a),sn=sin(a);
     q=vec3(q.x*cs-q.y*sn,q.x*sn+q.y*cs,q.z);
     p=c+q+vec3(uDir*1.1,1.5,.9)*fl*fl;
+  }
+  if(uPart<.5 && uTear>0.){
+    float along=uDir>0.?uv.x:1.-uv.x;
+    float pull=exp(-abs(along-uTear*1.12)*14.-abs(uv.y-.9)*24.)*smoothstep(0.,.08,uTear);
+    p.y+=pull*.028;
+    p.z+=pull*.044;
+    n=normalize(n+vec3(-uDir*.27,-.5,0.)*pull);
   }
   vec4 wp=modelMatrix*vec4(p,1.);
   mat3 m=mat3(modelMatrix);
@@ -86,7 +99,10 @@ void main(){
   if(!front){N=-N;}
   // foil is never flat: fine crinkles, and ridges where it is sealed
   vec2 wr=vec2(vn(uv*vec2(9.,13.)+3.),vn(uv*vec2(9.,13.)+11.))-.5;
-  N=normalize(N+vec3(wr*.1,0.));
+  float border=min(uv.x,1.-uv.x);
+  float fold=exp(-border*15.)+.48*exp(-abs(min(uv.y,1.-uv.y)-.074)*30.);
+  float pleat=vn(uv*vec2(73.,8.)+wr*.65)-.5;
+  N=normalize(N+vec3(wr*.13+fold*vec2(pleat*1.9,wr.y),0.));
   float crimp=smoothstep(.925,.94,uv.y)+smoothstep(.075,.06,uv.y);
   N=normalize(N+vec3(sin(uv.x*260.)*.3*crimp,0.,0.));
   vec3 H=normalize(L+V);
@@ -106,17 +122,22 @@ void main(){
     // holographic sheen: colour comes from the viewing angle, not a printed rainbow
     vec3 holo=spectrum(ang*1.1+uv.y*.35+r*.4);
     float sheen=smoothstep(.32,0.,abs(fract((uv.x*.8+uv.y)*.42+ang*.7)-.5));
-    col=base*(.6+.5*nl);
-    col+=holo*(.05+.16*sheen)*(.7+.3*nl);
-    col+=pat*mix(uC2,vec3(1.),.3)*(.06+.1*sheen);
-    col+=pow(nh,90.)*vec3(1.,.97,.92)*.45;
+    float stripe=uv.x*.83+uv.y*.46+ang*.54+wr.y*.025;
+    float reflection=pow(.5+.5*cos(stripe*14.),9.);
+    float gloss=reflection*.17+pow(nh,55.)*.38;
+    col=base*(.53+.33*nl)+pat*uC2*.065;
+    col+=holo*sheen*.067+vec3(.7,.94,1.)*gloss;
     vec3 lab=texture2D(uLabel,uv).rgb;
-    col*=1.-.6*lab.b;
-    float band=.5+.5*sin((uv.x+uv.y)*9.+ang*8.);
-    vec3 metal=mix(uC2,vec3(1.,.95,.85),.25)*(.5+.55*band)+pow(nh,22.)*.6;
+    col*=1.-.81*lab.b;
+    float band=.5+.5*sin(stripe*16.);
+    vec3 metal=mix(mix(uC2,vec3(.96,.62,.29),.63),vec3(1.,.94,.71),band);
+    metal+=gloss*.75+pow(band,9.)*.23;
     col=mix(col,metal,lab.r);
-    col=mix(col,vec3(.98,.94,.86)*(.86+.2*nl),lab.g);
-    col*=1.-crimp*.25;
+    col=mix(col,vec3(1.,.97,.86),lab.g);
+    float rib=.5+.5*cos(uv.x*364.);
+    col=mix(col,base*(.55+rib*.6)+rib*metal*.34+gloss,crimp);
+    col+=metal*(.55*exp(-border*130.)+.4*exp(-abs(min(uv.y,1.-uv.y)-.068)*450.));
+    col+=(h21(floor(uv*vec2(680.,1050.)))-.5)*.052;
   }else{
     // inside of the wrapper: bare silver
     col=vec3(.62,.64,.68)*(.35+.6*nl)+pow(nh,20.)*.6;
@@ -129,7 +150,7 @@ void main(){
   gl_FragColor=vec4(col,alpha*uFade);
 }`;
 
-const geometry = new THREE.PlaneGeometry(PW, PH, 44, 40);
+const geometry = new THREE.PlaneGeometry(PW, PH, 84, 64);
 
 /** A sealed foil pack: a body and the strip he tears off it. */
 export class PackView {

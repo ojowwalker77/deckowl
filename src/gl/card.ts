@@ -4,16 +4,29 @@ import type { PR } from '../core/types';
 import { FACE_H, FACE_W, GEM, makeCanvas, paintFace, WIN } from './face';
 import { NOISE, SCENE, STONE } from './glsl';
 
+import castUrl from './cast.webp';
+
+// Shared by the live cards and the binder. Rows are ordered top to bottom.
+const cast = new THREE.TextureLoader().load(castUrl);
+const portraits = [
+  'speed', 'security', 'fix', 'cleanup',
+  'resources', 'tests', 'agents', 'access',
+  'control', 'clarity', 'docs', 'polish',
+  'gestures', 'joy', 'motion',
+];
+
 export const CARD_W = 1;
 export const CARD_H = 1.4;
 
 const VERT = /* glsl */ `
 uniform vec3 uLight;
 varying vec2 vUv;
+varying vec4 vSurface;
 varying vec3 vView;
 varying vec3 vLight;
 void main(){
-  vUv=uv;
+  vUv=position.xy/vec2(1.,1.4)+.5;
+  vSurface=vec4(normal,position.z/.013);
   vec4 wp=modelMatrix*vec4(position,1.);
   mat3 m=mat3(modelMatrix);
   vView=(cameraPosition-wp.xyz)*m;   // into the card's own frame
@@ -23,13 +36,15 @@ void main(){
 
 const FRAG = /* glsl */ `
 precision highp float;
-uniform sampler2D uFace,uMask,uBack;
+uniform sampler2D uFace,uMask,uBack,uCast;
+uniform vec2 uCell;
 uniform float uTier,uSeed,uKind,uTime,uFoil,uBurn,uHint,uFlash,uFade,uTintAmt,uSweep;
 uniform vec3 uSkyA,uSkyB,uGlow,uInk,uMetal,uAccent,uHintColor,uTint,uEdgeColor;
 uniform float uEdge;
 uniform vec4 uWin;
 uniform vec3 uGem;
 varying vec2 vUv;
+varying vec4 vSurface;
 varying vec3 vView;
 varying vec3 vLight;
 const float ASP=1.4;
@@ -47,15 +62,16 @@ float glints(vec2 p,float density,float t,float ang){
 }
 
 void main(){
-  bool front=gl_FrontFacing;
+  bool front=vSurface.z>.5;
+  bool wall=abs(vSurface.z)<.5;
   vec2 uv=vUv;
   vec3 V=normalize(vView);
   vec3 L=normalize(vLight);
-  if(!front){uv.x=1.-uv.x;V=vec3(-V.x,V.y,-V.z);L=vec3(-L.x,L.y,-L.z);}
+  if(!front&&!wall){uv.x=1.-uv.x;V=vec3(-V.x,V.y,-V.z);L=vec3(-L.x,L.y,-L.z);}
   vec2 pc=(uv-.5)*vec2(1.,ASP);
   float dE=edgeDist(pc);
   float aa=fwidth(dE)*1.2+1e-5;
-  float alpha=smoothstep(aa,-aa,dE);
+  float alpha=wall?1.:smoothstep(aa,-aa,dE);
   if(alpha<.003)discard;
 
   // the slab's edge is rounded over, so it catches light as the card turns
@@ -69,7 +85,15 @@ void main(){
   float ang=dot(V.xy,vec2(.8,.6));
 
   vec3 col;
-  if(front){
+  if(wall){
+    // Two polished rails enclose a darker mineral seam.
+    float z=abs(vSurface.w);
+    float shine=max(dot(vSurface.xyz,H),0.);
+    float rail=smoothstep(.35,.64,z);
+    vec3 alloy=mix(vec3(.82,.61,.35),uMetal,.48);
+    col=alloy*(.22+.48*rail+.32*max(dot(vSurface.xyz,L),0.));
+    col+=pow(shine,12.)*(.2+.65*rail)+uHintColor*uHint*.18;
+  }else if(front){
     vec4 face=texture2D(uFace,uv);
     vec3 mk=texture2D(uMask,uv).rgb;
     float gloss;vec3 em;
@@ -78,8 +102,15 @@ void main(){
     vec2 pv=V.xy/max(V.z,.4);
     if(inWin>.01){
       vec2 wuv=(uv-uWin.xy)/(uWin.zw-uWin.xy);
+      vec2 frame=wuv;
       wuv-=pv*vec2(.14,.19);
       vec3 sc=scene(wuv,pv,uSeed,uKind,uTier,uTime,uSkyA,uSkyB,uGlow,uInk);
+      // The portrait sits just behind the glass, in front of the distant landscape.
+      vec2 art=(frame-vec2(.5,.5))*vec2(.97,.79)+vec2(.5,.55)-clamp(pv,-.6,.6)*.04;
+      vec4 hero=texture2D(uCast,(uCell+clamp(art,.013,.987))*.25);
+      float rim=smoothstep(.0,.075,min(frame.x,1.-frame.x));
+      sc=mix(sc*.83,hero.rgb,smoothstep(.16,.94,hero.a)*rim);
+      sc*=.66+.34*smoothstep(0.,.22,frame.y);
       base=mix(base,sc,inWin);gloss*=1.-inWin;em*=1.-inWin;
     }
     float spec=pow(nh,mix(14.,110.,gloss))*gloss;
@@ -144,7 +175,10 @@ void main(){
 
     // a band of light crosses the card as it lands
     float sw2=smoothstep(.28,0.,abs((hp.x+hp.y*.6)-uSweep*2.6+.4));
-    col+=sw2*mix(vec3(1.),uAccent,.4)*.38*step(.001,uSweep)*step(uSweep,.999);
+    float sweepOn=step(.001,uSweep)*step(uSweep,.999);
+    float hairline=pow(sw2,28.);
+    col+=(.18*sw2+.34*hairline)*mix(vec3(1.),uAccent,.4)*sweepOn*(1.-face.a*.86);
+    col+=glints(hp,19.,uTime,ang)*inWin*sw2*sweepOn;
   }else{
     float gloss;vec3 em;
     vec3 base=stone(uv,0.,0.,uTime,gloss,em);
@@ -152,15 +186,21 @@ void main(){
     float spec=pow(nh,40.)*gloss;
     col=base*(.6+.5*nl)+spec*.5;
     float bandM=.5+.5*sin((uv.x*1.1+uv.y*1.4)*7.+V.x*8.+V.y*6.);
-    vec3 metal=vec3(.72,.6,.5)*(.3+.55*bandM)+pow(bandM,7.)*.5+pow(nh,40.)*.5;
+    vec3 metal=vec3(.98,.74,.41)*(.38+.56*bandM)+pow(bandM,7.)*.5+pow(nh,40.)*.5;
     col=mix(col,metal,inl);
     // a better card glows through its back
     float pulse=.6+.4*sin(uTime*3.2);
-    col+=uHintColor*uHint*(inl*(.5+.7*pulse)+exp(dE*22.)*.6*pulse);
+    float charge=fract(uTime*.56);
+    float ripple=exp(-abs(length(pc)-.82*(1.-charge))*32.)*sin(charge*3.14159);
+    col+=uHintColor*uHint*(inl*(.32+.48*pulse)+exp(dE*22.)*.45*pulse+ripple*(.14+inl));
   }
 
   // darker lip at the very edge
-  col*=mix(1.,.55,smoothstep(-.008,0.,dE));
+  if(!wall){
+    col*=mix(1.,.55,smoothstep(-.008,0.,dE));
+    float line=1.-smoothstep(.001,.002+aa,abs(dE+.016));
+    col=mix(col,vec3(1.,.81,.51)*(.55+.45*nl),line*.78);
+  }
   col+=uEdgeColor*uEdge*(exp(dE*34.)*1.3+.12);
   col+=uFlash*vec3(1.,.95,.84);
   col=mix(col,uTint,uTintAmt);
@@ -178,13 +218,26 @@ void main(){
 
 let backTex: THREE.Texture | null = null;
 let blank: THREE.Texture | null = null;
-const geometry = new THREE.PlaneGeometry(CARD_W, CARD_H);
+// A single convex shell lets back-face culling handle visibility even though
+// the transparent stack uses draw order instead of a depth buffer.
+const outline = new THREE.Shape();
+const radius = .052;
+const x = CARD_W / 2 - radius, y = CARD_H / 2 - radius;
+const quarter = Math.PI / 2;
+outline.absarc(x, y, radius, 0, quarter, false);
+outline.absarc(-x, y, radius, quarter, 2 * quarter, false);
+outline.absarc(-x, -y, radius, 2 * quarter, 3 * quarter, false);
+outline.absarc(x, -y, radius, 3 * quarter, 4 * quarter, false);
+outline.closePath();
+const geometry = new THREE.ExtrudeGeometry(outline, {
+  depth: .026, bevelEnabled: false, curveSegments: 6,
+}).translate(0, 0, -.013);
 
 const SHADOW_FRAG = /* glsl */ `
 precision mediump float;
 varying vec2 vUv;uniform float uFade;
-void main(){vec2 p=(vUv-.5)*2.;vec2 d=max(abs(p)-vec2(.62,.7),0.);
-  float a=exp(-dot(d,d)*22.)*smoothstep(1.,.8,max(abs(p.x),abs(p.y)))*.5*uFade;gl_FragColor=vec4(0.,0.,0.,a);}`;
+void main(){vec2 p=(vUv-.5)*2.;vec2 d=max(abs(p)-vec2(.595,.64),0.);
+  float a=exp(-dot(d,d)*54.)*smoothstep(1.,.8,max(abs(p.x),abs(p.y)))*.39*uFade;gl_FragColor=vec4(0.,0.,0.,a);}`;
 
 function canvasTexture(c: HTMLCanvasElement, renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
@@ -228,11 +281,12 @@ export class CardView {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       transparent: true,
       depthTest: false,
       depthWrite: false,
       uniforms: {
+        uCast: { value: cast }, uCell: { value: new THREE.Vector2() },
         uFace: { value: blank }, uMask: { value: blank }, uBack: { value: backTex },
         uTier: { value: 1 }, uSeed: { value: 0 }, uKind: { value: 0 }, uTime: { value: 0 },
         uFoil: { value: 0 }, uBurn: { value: 0 }, uHint: { value: 0 }, uFlash: { value: 0 }, uFade: { value: 1 },
@@ -297,6 +351,9 @@ export class CardView {
     u.uTier.value = pr.rank;
     u.uSeed.value = seed;
     u.uKind.value = sceneFor(pr);
+    const slot = portraits.indexOf(pr.kind.trim().toLowerCase());
+    const cell = slot < 0 ? 15 : slot;
+    u.uCell.value.set(cell % 4, 3 - Math.floor(cell / 4));
     u.uSkyA.value.set(...lean(t.sky[0]));
     u.uSkyB.value.set(...lean(t.sky[1]));
     u.uGlow.value.set(...lean(t.sky[2]));
@@ -330,9 +387,13 @@ export class CardView {
     this.u.uTime.value = time;
     group.position.set(p.x, p.y, p.z);
     group.scale.setScalar(p.s);
-    mesh.rotation.set(p.rx + this.tiltX, p.ry + this.tiltY, p.rz, 'ZYX');
+    // Bank through the turn and settle as the existing light sweep passes.
+    const bank = Math.sin(p.ry) * .095;
+    const sweep = this.u.uSweep.value;
+    const settle = Math.sin(sweep * Math.PI * 3) * (1 - sweep) * .065;
+    mesh.rotation.set(p.rx + this.tiltX + bank + settle, p.ry + this.tiltY, p.rz + bank * .4, 'ZYX');
     const turn = Math.abs(Math.cos(p.ry + this.tiltY));
-    shadow.position.set(0.03 + p.z * 0.1, -0.07 - p.z * 0.25, -0.05);
+    shadow.position.set(0.03 + p.z * 0.1 - this.tiltY * .06, -0.07 - p.z * 0.25 + this.tiltX * .06, -0.05);
     shadow.scale.set(0.25 + 0.75 * turn, 1, 1);
     shadow.rotation.z = p.rz;
     (shadow.material as THREE.ShaderMaterial).uniforms.uFade.value = this.u.uFade.value * (1 - this.u.uBurn.value) * Math.max(0, 1 - p.z * 0.35);
