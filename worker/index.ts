@@ -29,7 +29,7 @@ const SECURITY: Record<string, string> = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 function withHeaders(res: Response, extra: Record<string, string> = {}): Response {
   const out = new Response(res.body, res);
@@ -250,7 +250,9 @@ export default {
         }
         return withHeaders(new Response('Signed out', { status: 401 }));
       }
-      return withHeaders(await env.ASSETS.fetch(req));
+      const asset = await env.ASSETS.fetch(req);
+      // hashed build files never change under the same name
+      return withHeaders(asset, asset.ok && path.startsWith('/assets/') ? { 'cache-control': 'private, max-age=31536000, immutable' } : {});
     } catch (e) {
       if (e instanceof GitHubError && e.status === 401) {
         // the GitHub token was revoked: sign out so he can sign in again

@@ -2,21 +2,14 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { readFileSync } from 'node:fs';
 
-// The page is published as an artifact: index.html + app.js + app.css + cards.json.
-// It runs in a sandboxed frame, so the bundle is one classic script (no module
-// loading, no cross-origin attributes) and the fonts are inlined into the CSS.
-function artifactShape(): Plugin {
+// The page is served by the DeckOwl worker (worker/), behind GitHub sign-in.
+// Everything but index.html gets a content hash in its name under /assets/,
+// so the worker can tell browsers to keep it forever; a new build is new names.
+function sampleCards(): Plugin {
   const deck = () => readFileSync(new URL('./src/core/sample-cards.json', import.meta.url));
   return {
-    name: 'artifact-shape',
-    transformIndexHtml: {
-      order: 'post',
-      handler: (html) =>
-        html
-          .replace(/<script type="module" crossorigin/g, '<script defer')
-          .replace(/<link rel="stylesheet" crossorigin/g, '<link rel="stylesheet"'),
-    },
-    // cards.json holds the sample cards, shown until real PR cards arrive in the database.
+    name: 'sample-cards',
+    // played only when the page runs without the worker (npm run dev)
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'cards.json', source: deck() });
     },
@@ -30,21 +23,15 @@ function artifactShape(): Plugin {
 }
 
 export default defineConfig({
-  base: './',
-  plugins: [artifactShape()],
+  base: '/',
+  plugins: [sampleCards()],
   build: {
     target: 'es2020',
-    assetsInlineLimit: 10_000_000,
+    // small files inline; the card art and the table are their own cached files
+    assetsInlineLimit: 8_192,
     cssCodeSplit: false,
-    modulePreload: false,
     chunkSizeWarningLimit: 1500,
-    rollupOptions: {
-      output: {
-        format: 'iife',
-        entryFileNames: 'app.js',
-        assetFileNames: 'app.[ext]',
-      },
-    },
+    rollupOptions: { input: 'index.html' },
   },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 });

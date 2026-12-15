@@ -20,7 +20,7 @@ describe('cards from pull requests', () => {
   });
   it('guesses a card for a PR that has no block, never above common', () => {
     const c = toCard({ ...base, body: '## Summary\n\nSearch now keeps your **last query** between visits.\n\n- detail' });
-    expect(c).toMatchObject({ title: 'remember the last search', kind: 'Joy', tier: 'common', guessed: true, what: 'Search now keeps your last query between visits.' });
+    expect(c).toMatchObject({ title: 'Remember the last search', kind: 'Joy', tier: 'common', guessed: true, what: 'Search now keeps your last query between visits.' });
   });
   it('drafts and conflicts are marked', () => {
     expect(toCard({ ...base, isDraft: true }).note).toContain('draft');
@@ -32,7 +32,7 @@ describe('cards from pull requests', () => {
     expect(checksOf(withChecks([{ __typename: 'CheckRun', name: 'test', status: 'IN_PROGRESS', conclusion: null }], 'PENDING')).checks).toBe('running');
     expect(checksOf(withChecks([{ __typename: 'StatusContext', context: 'ci', state: 'PENDING' }], 'PENDING')).checks).toBe('running');
     const f = checksOf(withChecks([{ __typename: 'CheckRun', name: 'e2e', status: 'COMPLETED', conclusion: 'FAILURE' }, { __typename: 'StatusContext', context: 'ci', state: 'PENDING' }], 'FAILURE'));
-    expect(f).toEqual({ checks: 'fail', note: 'e2e failed.' });
+    expect(f).toEqual({ checks: 'fail', note: 'E2e failed.' });
   });
 });
 

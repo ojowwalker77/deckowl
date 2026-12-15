@@ -63,6 +63,7 @@ export interface Card {
 const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 const KINDS = ['Speed', 'Security', 'Fix', 'Cleanup', 'Resources', 'Tests', 'Agents', 'Access', 'Control', 'Clarity', 'Docs', 'Polish', 'Gestures', 'Joy', 'Motion'];
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const clip = (s: unknown, n: number) => (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** The JSON inside the last `<!-- deckowl ... -->` block of a PR description, if it parses. */
@@ -89,7 +90,7 @@ export function checksOf(pr: GhPr): { checks: Card['checks']; note: string } {
   const failing = nodes.filter((c) => FAIL.includes(String(c.conclusion ?? c.state ?? '').toUpperCase()));
   if (failing.length || ['FAILURE', 'ERROR'].includes(String(rollup.state))) {
     const names = failing.map(name).slice(0, 2);
-    return { checks: 'fail', note: names.length ? `${names.join(' and ')} failed.` : 'A check failed.' };
+    return { checks: 'fail', note: names.length ? cap(`${names.join(' and ')} failed.`) : 'A check failed.' };
   }
   const running = nodes.some((c) => {
     const v = String(c.__typename === 'CheckRun' ? (c.status === 'COMPLETED' ? c.conclusion ?? '' : '') : c.state ?? '').toUpperCase();
@@ -126,7 +127,7 @@ export function toCard(pr: GhPr): Card {
   const tier = TIERS.includes(String(block?.tier)) ? String(block!.tier) : 'common';
   const kindRaw = clip(block?.kind, 24);
   const kind = KINDS.find((k) => k.toLowerCase() === kindRaw.toLowerCase()) ?? (kindRaw || guessKind(pr.title));
-  const title = clip(block?.title ?? block?.intent, 120) || clip(pr.title.replace(/^\w+(\(.+?\))?!?:\s*/, ''), 120) || pr.title;
+  const title = clip(block?.title ?? block?.intent, 120) || cap(clip(pr.title.replace(/^\w+(\(.+?\))?!?:\s*/, ''), 120)) || pr.title;
   const notes = [clip(block?.note, 200)];
   if (pr.isDraft) notes.push('It is still a draft; merging marks it ready first.');
   return {

@@ -2,7 +2,7 @@
 // in front of a stand-in GitHub, driven by a browser.
 // npm run e2e   (builds first; needs nothing on the network)
 import { spawn } from 'node:child_process';
-import { writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -17,16 +17,22 @@ const ok = (c, m) => {
 writeFileSync('.dev.vars.e2e', `GITHUB_CLIENT_ID=test-id\nGITHUB_CLIENT_SECRET=test-secret\nSESSION_SECRET=${'s'.repeat(48)}\n`);
 rmSync('.wrangler/state/e2e', { recursive: true, force: true });
 const procs = [
-  spawn('node', ['scripts/fake-github.mjs', '8790'], { stdio: 'ignore' }),
+  spawn('node', ['scripts/fake-github.mjs', '8790'], { stdio: 'ignore', detached: true }),
   spawn('npx', ['wrangler', 'dev', '--port', '8787', '--ip', '127.0.0.1', '--env-file', '.dev.vars.e2e', '--persist-to', '.wrangler/state/e2e', '--var', `GITHUB_API:${GH}`, '--var', `GITHUB_WEB:${GH}`, '--show-interactive-dev-session=false'], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true, // its own process group, so stopping it also stops workerd
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' },
   }),
 ];
 let log = '';
 procs[1].stdout.on('data', (d) => (log += d));
 procs[1].stderr.on('data', (d) => (log += d));
-const stop = () => procs.forEach((p) => p.kill());
+const stop = () =>
+  procs.forEach((p) => {
+    try {
+      process.kill(-p.pid, 'SIGTERM');
+    } catch { /* already gone */ }
+  });
 process.on('exit', stop);
 
 const gh = (path, body) => fetch(GH + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
@@ -39,7 +45,9 @@ try {
     await new Promise((r) => setTimeout(r, 500));
   }
   ok((await fetch(APP + '/api/deck')).status === 401, 'signed out: the API answers 401');
-  ok(!(await (await fetch(APP + '/app.js')).text()).includes('three'), 'signed out: the app itself is not served');
+  const script = readdirSync('dist/assets').find((f) => f.endsWith('.js'));
+  const scriptRes = await fetch(`${APP}/assets/${script}`);
+  ok(scriptRes.status === 401, 'signed out: the app itself is not served');
 
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -50,6 +58,8 @@ try {
   ok(await page.getByText('Sign in with GitHub').isVisible(), 'signed out: a sign-in page');
   await page.getByText('Sign in with GitHub').click();
   await page.waitForFunction(() => window.__deckowl, null, { timeout: 60000 });
+  const cached = await page.evaluate(async (s) => (await fetch(`/assets/${s}`)).headers.get('cache-control'), script);
+  ok(/immutable/.test(cached ?? ''), 'signed in: build files are cached for good');
   const deck = await page.evaluate(() => {
     const { session } = window.__deckowl;
     return { mode: session.mode, login: session.login, packs: session.deck.projects.map((p) => p.name), cards: session.deck.prs.map((p) => `${p.key} ${p.tier} ${p.checks}${p.conflict ? ' conflict' : ''}${p.guessed ? ' guessed' : ''}`) };
