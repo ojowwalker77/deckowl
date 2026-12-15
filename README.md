@@ -1,52 +1,47 @@
 # DeckOwl
 
-Every pull request opened in Jonatas's name, by any Claude session, becomes a card. Each repository is a foil pack he tears open; each PR is a card he turns over, one at a time, and judges on its intention: merge, close, or send it back with a note. Nothing reaches GitHub until he sends his decisions.
+Every pull request open in Jonatas's name becomes a card. Each repository is a foil pack he tears open; each PR is a card he turns over, one at a time, and judges on its intention: merge, close, or send it back with a note. Nothing reaches GitHub until he presses Send, and then DeckOwl does it.
 
-**Live:** https://claude.ai/artifact/L86JJx4GmzTjTw4dR73wVQ (the same link every day)
+It is a live page on Cloudflare: sign in with GitHub and it pulls your open PRs.
 
-## The art direction: The Lode
-
-The first version's owl, midnight blue and gold filigree are gone. The new world: Claude digs, and he cracks open what it found. Each card is a polished slab of stone with a window cut into another world. The tier is the mineral, and every surface is drawn live by shaders, so it moves under his thumb.
-
-| tier | mineral | reveal |
-|---|---|---|
-| common | slate | turns straight over |
-| uncommon | malachite | turns over, a few sparks, a light sweep |
-| rare | tidestone | glows face down until tapped, then a ring of light, rays and a burst |
-| epic | amethyst | a longer charge, one full spin, a heavier burst and screen shake, prism foil |
-| legendary | sunstone | the room dims, rays gather, two spins, a white flash, a fountain of light, and the card keeps shedding embers while held |
-
-Commons come first and the best card comes last, so every pack builds to its peak.
-
-There are eight dioramas, picked by the kind of change: comet (speed), bastion with a ward (security), lone pine (cleanup), lighthouse (tests and agents), open arch (access and control), mended bridge (fixes), rune stones (docs and polish), lanterns (gestures and joy). Each card's seed varies its sky, its light and its layout. The type is Grenze Gotisch for display, Texturina for titles and Alegreya Sans for reading, bundled so nothing waits on another host. All sound is synthesised in D, so no two sounds clash.
-
-## How it works
+## Put it live (once, from your computer)
 
 ```
-any Claude session ── opens a PR ──► db: prs/<owner>__<repo>__<number>   (CLAUDE-INSTRUCTION.md)
-                                         │
-Jonatas ── tears packs, decides ────► db: decisions/<same id>  {action, note, rev, sent:false}
-        ── sends ──────────────────► sent:true
-                                         │
-Claude (when asked, or a scheduled task) ──► applies on GitHub, sets done:true
+git clone https://github.com/ojowwalker77/deckowl && cd deckowl
+npm install
+npm run deploy                                    # https://deckowl.<your-account>.workers.dev
+npm run deploy -- --domain deckowl.example.com    # or your own subdomain, if the zone is on Cloudflare
 ```
 
-- `src/gl/`: three.js scene and the custom GLSL shaders for the card (stone, window diorama, foil, gem, burn), the foil pack and its tear, the backdrop (reveal light, daybreak) and GPU particles.
-- `src/core/`: everything that is not drawing: what a card is, the decision rules, the database and sending. Its API and rules are in [docs/CONTRACT.md](docs/CONTRACT.md); the UI talks only to `openSession()`. Decisions are tied to the PR's revision, so a reworked PR returns as a new card. With no cards in the database yet, the page shows the sample in `src/core/sample-cards.json`.
-- `src/ui/hud.ts`: the HTML around the canvas: tabs, action buttons, sheets, the summary binder.
-- `CLAUDE-INSTRUCTION.md`: what every Claude session does: writes a card for each PR it opens, applies sent decisions, and keeps the deck true. `scripts/setup-script.sh` installs it into a cloud environment's sessions (it is generated from the instruction; keep them in step).
+The first run signs you in to Cloudflare in the browser, then asks you to register a GitHub sign-in app (one form; it prints the exact values) and paste its Client ID and secret. Later runs just build and upload. Only the GitHub logins in `ALLOWED_LOGINS` in `wrangler.jsonc` can sign in.
 
-Gestures: swipe across the pack's top to tear it; tap a glowing card to turn it; swipe right to merge, left to close, up to send back. On a keyboard: Enter to open or turn, ← → ↑ to decide, Z to undo, 1–9 to switch packs.
+## How cards get their intention
+
+Every Claude session follows [CLAUDE-INSTRUCTION.md](CLAUDE-INSTRUCTION.md): when it opens a PR in his name, it ends the description with a hidden block, which DeckOwl reads:
+
+```
+<!-- deckowl
+{"title": "Search remembers your last query", "what": "You land back where you were.",
+ "why": "Small and visible.", "kind": "Joy", "tier": "uncommon", "note": ""}
+-->
+```
+
+Everything factual (size, checks, conflicts, draft, revision) comes from GitHub. A PR without the block still shows up, as a common card guessed from its title and description.
+
+When he sends: **merge** marks a draft ready, then merges at the exact commit he saw, with the repo's merge method. **Close** closes the PR. **Send back** comments his note and adds the label `deckowl: changes` for the next Claude session to pick up. If GitHub refuses, or the PR moved after he decided, the card comes back to him with the reason on it.
+
+## Layout
+
+- `worker/`: the Cloudflare Worker: GitHub sign-in, reading PRs, saving decisions, applying them. Decisions live in a SQLite Durable Object per login.
+- `src/core/`: the page's data and decision rules; the only code that talks to the worker.
+- `src/gl/`, `src/ui/`, `src/game.ts`, `src/theme.ts`, `src/audio/`, `src/styles.css`: the UI (three.js, custom shaders). Free to be rewritten through the API in [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ## Develop
 
 ```
-npm install
-npm run dev          # http://localhost:5173 (sample cards); /lab.html is the art sheet
-npm test             # the core: decision rules, data, saving
-npm run build        # dist/: index.html, app.js, app.css, cards.json
-npm run shots        # drives the built page like a thumb, saves screenshots to shots/
-npm run live-check   # the database contract, against a stand-in database (needs the preview on :4173)
+npm run dev          # the page alone, with sample cards: http://localhost:5173 (/lab.html is the art sheet)
+npm run dev:worker   # the real worker on :8787 (needs a .dev.vars with the three secrets)
+npm test             # core and worker units
+npm run e2e          # the real worker in workerd, a stand-in GitHub, a browser: sign-in through Send
+npm run shots        # phone and desktop screenshots of the sample flow (needs `npx vite preview --port 4173`)
 ```
-
-Publish `dist/` as the artifact's files (index.html, app.js, app.css, cards.json) to keep the same link.

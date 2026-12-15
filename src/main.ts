@@ -1,6 +1,6 @@
 import './styles.css';
 import { Sfx } from './audio/sfx';
-import { openSession } from './core/session';
+import { openSession, type Session } from './core/session';
 import { Game } from './game';
 import { Stage } from './gl/stage';
 import { FONT } from './theme';
@@ -23,7 +23,18 @@ async function boot(hotData: unknown) {
   }
   // the card faces are painted with these fonts, so they must be in before the first card
   const fonts = [`700 40px ${FONT.display}`, `500 40px ${FONT.display}`, `600 40px ${FONT.title}`, `italic 400 40px ${FONT.title}`, `500 40px ${FONT.body}`, `700 40px ${FONT.body}`];
-  const [session] = await Promise.all([openSession(storage, hotData), ...fonts.map((f) => document.fonts.load(f).catch(() => []))]);
+  let session: Session;
+  try {
+    [session] = await Promise.all([openSession(storage, hotData), ...fonts.map((f) => document.fonts.load(f).catch(() => []))]);
+  } catch (e) {
+    const p = document.querySelector('.boot') ?? root.appendChild(document.createElement('p'));
+    p.className = 'boot';
+    p.textContent = e instanceof Error ? e.message : 'Your pull requests could not be loaded. Reload to try again.';
+    (p as HTMLElement).style.animation = 'none';
+    (p as HTMLElement).style.font = '500 18px/1.4 var(--body)';
+    (p as HTMLElement).style.padding = '24px';
+    return;
+  }
   document.querySelector('.boot')?.remove();
 
   let stage: Stage;

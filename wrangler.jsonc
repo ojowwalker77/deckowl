@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "deckowl",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // the built page (npm run build). The worker runs first on every request,
+  // so nothing is served before sign-in.
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true },
+  "durable_objects": { "bindings": [{ "name": "DECKS", "class_name": "Decks" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Decks"] }],
+  "vars": {
+    // who may sign in: GitHub logins, comma-separated
+    "ALLOWED_LOGINS": "ojowwalker77",
+    "GITHUB_API": "https://api.github.com",
+    "GITHUB_WEB": "https://github.com"
+  },
+  "observability": { "enabled": true }
+  // To serve it on your own subdomain instead of workers.dev, add (the zone must be on Cloudflare):
+  // "routes": [{ "pattern": "deckowl.example.com", "custom_domain": true }]
+  // Secrets, set by `npm run deploy`: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, SESSION_SECRET
+}

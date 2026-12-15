@@ -38,6 +38,12 @@ export interface PR {
   checksNote: string;
   /** PR numbers in the same repo that edit the same lines */
   conflictsWith: number[];
+  /** GitHub says it conflicts with its base branch, so it can't merge */
+  conflict: boolean;
+  /** still a draft on GitHub; merging marks it ready first */
+  draft: boolean;
+  /** the card was guessed from the PR itself: no Claude session wrote its intention */
+  guessed: boolean;
   /** something he should know before deciding */
   note: string;
   base: string;

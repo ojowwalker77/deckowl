@@ -67,7 +67,7 @@ export class Store {
     return this.queue(project).length;
   }
   canMerge(pr: PR): boolean {
-    return pr.checks === 'pass';
+    return pr.checks === 'pass' && !pr.conflict;
   }
   /** Decisions made and not yet sent. */
   pending(): { pr: PR; decision: Decision }[] {
@@ -159,6 +159,14 @@ export class Store {
     this.pick = null;
     this.changed();
   }
+  /** Drops a decision without undo: GitHub refused it, so the card goes back in his hand. */
+  forget(key: string) {
+    if (!this.decisions.delete(key)) return;
+    const pr = this.byKey(key);
+    if (pr) this.pick = this.pick ?? key;
+    this.changed();
+  }
+
   /** Forget this deck's progress (sample cards only: lets him play them again). */
   reset() {
     this.decisions.clear();

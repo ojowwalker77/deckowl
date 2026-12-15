@@ -51,6 +51,9 @@ export function normalizeDeck(raw: unknown): Deck | null {
       checksNote: str(x?.checksNote, 160),
       conflictsWith: (Array.isArray(x?.conflictsWith) ? x.conflictsWith : []).map(int).filter(Boolean).slice(0, 6),
       note: str(x?.note, 200),
+      conflict: x?.conflict === true,
+      draft: x?.draft === true,
+      guessed: x?.guessed === true,
       base: str(x?.base, 60) || 'main',
     });
   }

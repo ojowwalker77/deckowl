@@ -549,13 +549,13 @@ export class Game {
   // ------------------------------------------------------------------ sending
   /** The only place anything leaves the page, and it goes through the session. */
   private send() {
-    this.session.send().then((n) => {
-      if (!n) return;
+    this.session.send().then(({ done, refused }) => {
+      if (!done && !refused.length) return;
       this.hud.closeSheet();
-      if (this.store.allSent()) this.dawn(n);
+      if (this.store.allSent()) this.dawn(done);
       else {
         this.sync();
-        this.hud.toast(`${n} sent`);
+        this.hud.toast(refused.length ? `${done} done · ${refused.length} came back: ${refused[0].message}` : `${done} sent`);
       }
     }, () => this.hud.sendFailed());
   }

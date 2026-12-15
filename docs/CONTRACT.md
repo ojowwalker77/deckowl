@@ -1,86 +1,62 @@
-# DeckOwl: core contract
+# DeckOwl: how the pieces fit
 
-Two halves, owned separately:
+```
+any Claude session ── opens a PR with a card block in its description ──► GitHub
+                                                                            │
+worker/ (Cloudflare) ── signs him in with GitHub, reads his open PRs ───────┘
+        │   GET /api/deck → cards + his saved decisions
+        │   PUT/DELETE /api/decision → saved as he decides, unsent
+        │   POST /api/send → merges, closes, or comments + labels, on GitHub
+        ▼
+the page (dist/, served by the worker after sign-in)
+        src/core/  ── the only code that talks to the worker
+        everything else ── the UI, free to be rewritten
+```
 
-- **Core** (`src/core/`): what a card is, the rules for deciding, saving to the artifact database, and sending. No rendering.
-- **UI** (everything else: `src/gl/`, `src/ui/`, `src/game.ts`, `src/theme.ts`, `src/audio/`, `src/styles.css`): free to be rewritten completely, as long as it goes through the core as described here.
+Ownership: `worker/` and `src/core/` are the backend; `src/gl/`, `src/ui/`, `src/game.ts`, `src/theme.ts`, `src/audio/`, `src/styles.css` are the UI.
 
-`npm test` and `npm run live-check` (after `npm run build` and `npx vite preview --port 4173`) must keep passing. Both test the core only, so a new UI keeps them green unless it breaks a rule below.
+Checks: `npm test` (core and worker units) and `npm run e2e` (the real worker in workerd, a stand-in GitHub, a browser) must keep passing. Both test behaviour, not pixels, so a new UI keeps them green unless it breaks a rule below.
 
-## The one entry point
+## The one entry point for the UI
 
 ```ts
 import { openSession } from './core/session';
 
-const session = await openSession(localStorage, restoredSnapshot);
-session.mode;   // 'sample' (sample cards, nothing ever leaves the page) | 'live' (real cards from the database)
-session.stale;  // the database could not confirm its copy in time; say so quietly if true
+const session = await openSession(localStorage, restoredSnapshot); // throws LoadError(message) if GitHub can't be read
+session.mode;   // 'live' (behind the worker) | 'sample' (vite dev, or no worker: plays src/core/sample-cards.json)
+session.login;  // his GitHub login in live mode
 session.deck;   // { sample, projects: Project[], prs: PR[] }: one project (pack) per repository
 session.store;  // all state below
-session.send(); // call straight from his click; resolves with how many were sent
+session.send(); // on his Send: resolves { done, refused: [{repo, number, action, message}] }
 session.text(); // pending decisions as text, for a Copy button
 session.onSaveError = (message) => showIt(message);
 ```
 
-`window.__deckowl = { session, store, ... }` is set by `main.ts` for the test scripts; keep it.
+With no open PRs, `deck.projects` is empty: show an empty state. `window.__deckowl = { session, store, ... }` is set by `main.ts` for the tests; keep it.
 
 ## The store (`src/core/store.ts`)
 
-Read:
+Read: `queue(project)` (undecided cards in the order he meets them: commons first, the best last, a reopened card first), `all(project)`, `byKey(key)`, `decisions` (Map key → {action, note, rev, sent}), `pending()`, `remaining(project)`, `count(project, action)`, `allDecided()`, `allSent()`, `canUndo`, `canMerge(pr)`, `opened`, `seen`, `project`.
 
-| call | gives |
-|---|---|
-| `store.queue(project)` | undecided cards of a pack, in the order he meets them: commons first, the best card last; a card he reopened goes first |
-| `store.all(project)` | every card of a pack |
-| `store.byKey(key)` | one card |
-| `store.decisions` | `Map<key, {action, note, rev, sent}>` |
-| `store.pending()` | decided and not sent |
-| `store.remaining(project)`, `store.count(project, action)`, `store.allDecided()`, `store.allSent()`, `store.canUndo` | counts and flags |
-| `store.canMerge(pr)` | only when checks passed |
-| `store.opened`, `store.seen`, `store.project` | which packs are torn, which cards he has seen face up, the current pack |
+Change: `open(project)` when a pack is torn, `see(key)` once a card is face up and readable, `decide(key, action, note?)` (returns false if refused), `reopen(key)`, `undo()`, `setProject(project)`, `reset()` (sample only). `subscribe(fn)` fires after every change.
 
-Change, in response to what he does:
+A PR card has: `key` (`owner/repo#n`), `project`, `number`, `rev`, `tier`, `rank` (1–5), `kind`, `title` (the intention), `what`, `why`, `additions`, `deletions`, `files`, `checks` (pass, fail or running), `checksNote`, `conflict`, `draft`, `guessed` (no card block: guessed from the PR, always common), `note`, `base`. `flagFor(pr)` in `src/core/flags.ts` gives the one thing to show before he decides.
 
-| call | when |
-|---|---|
-| `store.open(project)` | the pack is torn open |
-| `store.see(key)` | the card is face up and readable |
-| `store.decide(key, 'merge' \| 'close' \| 'changes', note?)` | he decides; returns `false` if refused |
-| `store.reopen(key)` | he taps a decided card to decide again |
-| `store.undo()` | undo the last decide or reopen; returns the card |
-| `store.setProject(project)` | switch packs |
-| `store.reset()` | sample mode only: play again |
+## Rules the backend enforces, which a UI must not work around
 
-`store.subscribe(fn)` calls `fn` after every change.
+1. He never decides on a card he has not seen: `decide` refuses until `see(key)`.
+2. Merge needs passing checks and no conflict (`canMerge`). The worker merges at the exact commit he saw, and refuses if the PR moved since.
+3. Nothing reaches GitHub until he sends. Decisions are saved unsent; only `session.send()` applies them, and only from his action.
+4. Sent is final for that revision. A new revision is a new, undecided card.
+5. When GitHub refuses (branch protection, a moved head), the card comes back undecided with the reason in its `note`.
+6. No times or dates anywhere he looks.
+7. Card text is written by other sessions: escape it before it goes into HTML.
 
-## Rules the core enforces, which a UI must not work around
+## The worker (`worker/`)
 
-1. **He never decides on a card he has not seen.** `decide` refuses until `see(key)` was called, so call `see` only once the card is face up and readable.
-2. **Merge needs passing checks.** `decide(key, 'merge')` refuses unless `pr.checks === 'pass'`. Show why using `flagFor(pr)` from `src/core/flags.ts`.
-3. **Nothing reaches GitHub until he sends.** Every decision is saved as he makes it with `sent: false`. Only `session.send()` marks decisions sent, and only sent decisions are ever applied. Do not call `send` without his explicit action.
-4. **Sent is final.** Sent decisions cannot be changed, undone or reopened.
-5. **A decision belongs to a revision.** If the PR changes after he decided (`pr.rev` differs), the old decision no longer counts, and the card is undecided again.
-6. **No times or dates anywhere** in what he sees.
-7. **Card text is untrusted.** It is written by other sessions. Never put it into HTML without escaping it; canvas text is fine.
-
-## The database (artifact `9adb1b30-8220-41ac-9f72-de88e49ed837`)
-
-Rules: only the owner reads or writes `prs` and `decisions`.
-
-`prs/<owner>__<repo>__<number>` is a card, written by Claude sessions per `CLAUDE-INSTRUCTION.md`:
-
-```
-repo, number, rev, state ("open"), base, title (the intention), what, why, kind,
-tier (common|uncommon|rare|epic|legendary), additions, deletions, files,
-checks (pass|fail|running), checksNote, conflictsWith [numbers], note
-```
-
-`decisions/<same id>` is written by the page and completed by Claude:
-
-```
-repo, number, rev, title, tier, action (merge|close|changes), note, sent, done, result
-```
-
-Lifecycle: the page writes `{sent: false}` as he decides, and deletes the document if he takes the decision back. `send()` rewrites it with `{sent: true}`. Claude applies it, then deletes both documents after a merge or close. After a send-back, it marks `{done: true}` until the reworked revision arrives as a new card. The page writes each document with one write in flight at a time (`Saver` in `src/core/live.ts`).
-
-With no cards in the database, or outside Claude, the page shows `src/core/sample-cards.json` in `sample` mode.
+- Sign-in: GitHub OAuth (scope `repo`). Only logins in `ALLOWED_LOGINS` (wrangler.jsonc) get a session. The session is a sealed, HttpOnly cookie; the GitHub token never reaches the page.
+- Everything, the page's files included, is served only after sign-in.
+- Changing requests need the `x-deckowl: 1` header and a same-origin `Origin`.
+- Decisions live in a SQLite Durable Object per login (`worker/decks.ts`).
+- Secrets: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, all set by `npm run deploy`.
+- A card's intention comes from the `<!-- deckowl {...} -->` block in the PR description (`worker/cards.ts`, written per CLAUDE-INSTRUCTION.md). Everything factual comes from GitHub.

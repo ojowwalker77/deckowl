@@ -187,7 +187,12 @@ export class Hud {
   showSummary(project: string) {
     const { store } = this;
     const p = store.deck.projects.find((x) => x.id === project);
-    if (!p) return;
+    if (!p) {
+      // no open PRs in his name at all
+      this.el.summary.innerHTML = `<h2>Nothing to decide</h2><p class="sum">You have no open pull requests. New ones show up here as Claude opens them.</p>`;
+      this.el.summary.hidden = false;
+      return;
+    }
     const all = [...store.all(project)].sort((a, b) => b.rank - a.rank || a.number - b.number);
     const next = store.deck.projects.find((x) => x.id !== project && store.remaining(x.id) > 0);
     const pending = store.pending().length;
