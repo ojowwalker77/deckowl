@@ -13,7 +13,7 @@ npm run deploy                                    # https://deckowl.<your-accoun
 npm run deploy -- --domain deckowl.example.com    # or your own subdomain, if the zone is on Cloudflare
 ```
 
-The first run signs you in to Cloudflare in the browser, then asks you to register a GitHub sign-in app (one form; it prints the exact values) and paste its Client ID and secret. Later runs just build and upload. Only the GitHub logins in `ALLOWED_LOGINS` in `wrangler.jsonc` can sign in.
+The first run signs you in to Cloudflare in the browser, then asks you to register a GitHub sign-in app (one form; it prints the exact values) and paste its Client ID and secret. Later runs just build and upload. Anyone with a GitHub account can sign in and gets their own deck of their own PRs, acting with their own GitHub sign-in. To keep it private, list logins in `ALLOWED_LOGINS` in `wrangler.jsonc`.
 
 ## How cards get their intention
 

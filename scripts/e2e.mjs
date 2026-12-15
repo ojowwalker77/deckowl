@@ -126,13 +126,18 @@ try {
   const moved = await page.evaluate(() => window.__deckowl.session.send());
   ok(moved.refused.length === 1 && /changed after you decided/.test(moved.refused[0].message) && !(await gh('/__calls')).includes('PATCH /repos/me/site/pulls/3 closed'), 'a PR that changed after he decided is left alone');
 
-  // someone else's GitHub account
+  // someone else's GitHub account: their own session and their own deck, none of his decisions
   await gh('/__state', { login: 'someone-else' });
   const other = await browser.newContext();
   const p2 = await other.newPage();
   await p2.goto(APP + '/login');
-  ok((await p2.content()).includes('belongs to someone else'), 'another GitHub account is turned away');
-  ok((await p2.context().cookies()).every((c) => c.name !== '__Host-deckowl'), 'and gets no session');
+  ok((await p2.context().cookies()).some((c) => c.name === '__Host-deckowl'), 'another GitHub account gets its own session');
+  const me2 = await p2.evaluate(() => fetch('/api/me').then((r) => r.json()));
+  ok(me2.login === 'someone-else', 'signed in as themselves: ' + me2.login);
+  const deck2 = await p2.evaluate(() => fetch('/api/deck').then((r) => r.json()));
+  ok(deck2.login === 'someone-else' && deck2.decisions.length === 0, 'their deck carries none of his decisions');
+  const mine = await page.evaluate(() => fetch('/api/deck').then((r) => r.json()));
+  ok(mine.login === 'ojowwalker77' && mine.decisions.some((d) => d.key === 'me/site#2'), 'his session and decisions are untouched');
 
   ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await browser.close();

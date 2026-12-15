@@ -114,6 +114,6 @@ One-time step: make the GitHub sign-in app.
 
 console.log(`
 DeckOwl is live:  ${url}
-Sign in with GitHub there. Only ${allowedLogins} (ALLOWED_LOGINS in wrangler.jsonc) gets in.
+Sign in with GitHub there. ${allowedLogins ? `Only ${allowedLogins} (ALLOWED_LOGINS in wrangler.jsonc) gets in.` : 'Anyone with a GitHub account gets their own deck of their own PRs (set ALLOWED_LOGINS in wrangler.jsonc to limit who).'}
 If your PRs live in GitHub organizations that restrict apps, GitHub asks you to grant DeckOwl access to them on the sign-in screen.
 `);
