@@ -555,7 +555,7 @@ export class Game {
       if (this.store.allSent()) this.dawn(done);
       else {
         this.sync();
-        this.hud.toast(refused.length ? `${done} done · ${refused.length} came back: ${refused[0].message}` : `${done} sent`);
+        this.hud.toast(refused.length ? `${done} done. ${refused.length} came back: ${refused[0].message}` : `${done} sent`);
       }
     }, () => this.hud.sendFailed());
   }
@@ -586,6 +586,7 @@ export class Game {
     const col = blocked ? ([0.45, 0.4, 0.38] as RGB) : action ? hex(ACTION_COLOR[action]) : ([0, 0, 0] as RGB);
     u.uEdgeColor.value.set(...col);
     u.uEdge.value = action ? Math.min(1, strength) * (blocked ? 0.5 : 1) : 0;
+    this.hud.lean(action, strength, blocked);
     this.hud.lit(strength >= 1 && !blocked ? action : null);
   }
   private setMood(c: RGB) {

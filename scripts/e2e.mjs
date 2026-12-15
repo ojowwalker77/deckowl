@@ -56,6 +56,8 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(APP + '/');
   ok(await page.getByText('Sign in with GitHub').isVisible(), 'signed out: a sign-in page');
+  ok((await fetch(APP + '/signin/felt.webp')).status === 200, 'signed out: the sign-in page can load its felt and type');
+  if (process.env.SHOTS) await page.screenshot({ path: 'shots/signin.png' });
   await page.getByText('Sign in with GitHub').click();
   await page.waitForFunction(() => window.__deckowl, null, { timeout: 60000 });
   const cached = await page.evaluate(async (s) => (await fetch(`/assets/${s}`)).headers.get('cache-control'), script);

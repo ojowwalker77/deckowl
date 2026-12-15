@@ -3,6 +3,7 @@ import { prUrl } from '../core/deck';
 import type { Store } from '../core/store';
 import { TIER } from '../theme';
 import type { Action, PR } from '../core/types';
+import felt from '../gl/table.webp';
 
 export type Phase = 'sealed' | 'opening' | 'cards' | 'done' | 'dawn';
 
@@ -33,57 +34,97 @@ export interface HudHandlers {
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const PAST: Record<Action, string> = { merge: 'Merge', close: 'Close', changes: 'Sent back' };
+const NAME: Record<Action, string> = { close: 'Close', changes: 'Send back', merge: 'Merge' };
+const PILE: Record<Action, string> = { merge: 'Merge', changes: 'Sent back', close: 'Close' };
+const ORDER: Action[] = ['close', 'changes', 'merge'];
 const SUGGESTIONS = ['Make it smaller', 'Add a test', 'Keep the old way behind a switch', 'Split it in two'];
 
-/** Everything that is HTML: the bars, the sheets, the summary. The cards themselves are on the canvas. */
+// ---------------------------------------------------------------- the felt layout
+// One band printed on the felt, like the arc on a card table, split into
+// three fields. Each field is a place the card can go and the pile it lands
+// on. The geometry is a ring segment around a centre far above the screen.
+const W = 400;
+const H = 134;
+const CX = W / 2;
+const CY = -430;
+const R_IN = 470; // top edge of the band
+const R_OUT = 556; // bottom edge
+const SPAN = Math.asin((W / 2 - 8) / R_OUT); // half the band's angle
+// positive angles lie left of centre, so fields read left to right as the angle falls
+const pt = (r: number, a: number) => [CX - r * Math.sin(a), CY + r * Math.cos(a)].map((v) => v.toFixed(1)).join(' ');
+const ringPath = (a0: number, a1: number, r0: number, r1: number) =>
+  `M${pt(r0, a0)} A${r0} ${r0} 0 0 0 ${pt(r0, a1)} L${pt(r1, a1)} A${r1} ${r1} 0 0 1 ${pt(r1, a0)} Z`;
+const arcPath = (a0: number, a1: number, r: number) => `M${pt(r, a0)} A${r} ${r} 0 0 0 ${pt(r, a1)}`;
+
+function layoutSvg(): string {
+  // fields run left to right: Close, Send back, Merge, inside one printed band
+  const edges = [SPAN, SPAN / 3, -SPAN / 3, -SPAN];
+  const fields = ORDER.map((a, i) => {
+    const [a0, a1] = [edges[i], edges[i + 1]];
+    return `<g class="field ${a}" data-field="${a}">
+      <path class="fill" d="${ringPath(a0, a1, R_IN, R_OUT)}"/>
+      <path id="lbl-${a}" class="guide" d="${arcPath(a0, a1, R_IN + 38)}"/>
+      <path id="cnt-${a}" class="guide" d="${arcPath(a0, a1, R_IN + 66)}"/>
+      <text class="name"><textPath href="#lbl-${a}" startOffset="50%">${NAME[a]}</textPath></text>
+      <text class="count"><textPath href="#cnt-${a}" startOffset="50%" data-count="${a}"></textPath></text>
+    </g>`;
+  }).join('');
+  const divider = (a: number) => `<path class="divider" d="M${pt(R_IN, a)} L${pt(R_OUT, a)}"/>`;
+  return `<svg class="felt" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    ${fields}
+    <path class="band" d="${ringPath(SPAN, -SPAN, R_IN, R_OUT)}"/>
+    <path class="inner" d="${arcPath(SPAN - 0.012, -SPAN + 0.012, R_IN + 6)}"/>
+    ${divider(SPAN / 3)}${divider(-SPAN / 3)}
+  </svg>`;
+}
+
+/** Everything that is HTML: the printed layout, the sheets, the piles. The cards themselves are on the canvas. */
 export class Hud {
   private el: Record<string, HTMLElement> = {};
   private state: HudState = { phase: 'sealed', card: null, ready: false, waiting: false };
   private toastTimer = 0;
   private sheetKind: '' | 'changes' | 'review' = '';
-  /** decisions go to the artifact's database */
+  /** decisions go to the worker */
   live = false;
 
   constructor(root: HTMLElement, private store: Store, private on: HudHandlers) {
+    document.documentElement.style.setProperty('--felt-img', `url("${felt}")`);
     root.innerHTML = `
 <header class="top">
-  <span class="mark"><svg aria-hidden="true" viewBox="0 0 36 38" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
-    <path d="M7 32 1 7 21 2l1 4M10 34 7 7l21-2v3"/>
-    <rect x="12" y="10" width="21" height="26" rx="2" transform="rotate(5 22 23)" fill="currentColor"/>
-    <path d="M15 17l8 3 7-2-2 8-6 5-5-6z" fill="#142319" stroke="none"/>
-    <path d="M20 23h.1m5 .45h.1" stroke-width="2.8" stroke-linecap="round"/>
-  </svg>DeckOwl</span>
-  <nav class="tabs" role="tablist" aria-label="Projects" data-el="tabs"></nav>
+  <nav class="rail" role="tablist" aria-label="Repositories" data-el="tabs"></nav>
   <button class="snd" data-el="snd" aria-label="Sound" aria-pressed="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cross" d="M17 9.5l5 5M22 9.5l-5 5"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" d="M16 10l4 4M20 10l-4 4"/></svg>
   </button>
 </header>
+<p class="toast" data-el="toast" role="status"></p>
 <main class="mid" data-el="mid">
   <div class="banner" data-el="banner" aria-hidden="true"></div>
-  <section class="summary" data-el="summary" hidden></section>
+  <section class="piles" data-el="summary" hidden></section>
   <section class="dawn" data-el="dawn" hidden></section>
 </main>
-<footer class="bottom">
+<footer class="bottom" data-el="bottom">
   <p class="hint" data-el="hint"></p>
-  <div class="acts" data-el="acts" hidden>
-    <button class="act close" data-act="close" aria-keyshortcuts="ArrowLeft"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>Close<kbd aria-hidden="true">←</kbd></button>
-    <button class="act changes" data-act="changes" aria-keyshortcuts="ArrowUp"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H12"/></svg></span>Send back<kbd aria-hidden="true">↑</kbd></button>
-    <button class="act merge" data-act="merge" aria-keyshortcuts="ArrowRight"><span class="stamp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Merge<kbd aria-hidden="true">→</kbd></button>
+  <div class="layout" data-el="acts">
+    ${layoutSvg()}
+    <div class="hits">
+      ${ORDER.map((a) => `<button class="hit" data-act="${a}" aria-keyshortcuts="${a === 'close' ? 'ArrowLeft' : a === 'merge' ? 'ArrowRight' : 'ArrowUp'}">${NAME[a]}</button>`).join('')}
+    </div>
   </div>
   <div class="tray">
-    <button class="undo" data-el="undo" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
-    <a class="gh" data-el="gh" target="_blank" rel="noopener" hidden>View on GitHub<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+    <button class="undo" data-el="undo" hidden>Undo</button>
+    <a class="gh" data-el="gh" target="_blank" rel="noopener" hidden>Open on GitHub</a>
     <button class="send" data-el="send" hidden></button>
   </div>
 </footer>
 <div class="scrim" data-el="scrim"></div>
 <section class="sheet" data-el="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></section>
-<div class="toast" data-el="toast" aria-hidden="true"></div>
 <div class="sr" data-el="live" aria-live="polite"></div>
 <article class="sr" data-el="reader" aria-label="Card in hand"></article>`;
     root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => (this.el[e.dataset.el!] = e));
     root.addEventListener('click', (e) => this.click(e));
+    // keyboard focus on a hit area lights its printed field
+    root.addEventListener('focusin', (e) => this.focusField((e.target as HTMLElement).closest<HTMLElement>('.hit')?.dataset.act ?? null));
+    root.addEventListener('focusout', () => this.focusField(null));
     this.el.sheet.addEventListener('keydown', (e) => {
       if ((e as KeyboardEvent).key === 'Enter' && ((e as KeyboardEvent).metaKey || (e as KeyboardEvent).ctrlKey)) this.el.sheet.querySelector<HTMLElement>('[data-sendback]')?.click();
     });
@@ -98,6 +139,13 @@ export class Hud {
     return this.el.mid.getBoundingClientRect();
   }
 
+  private field(a: string) {
+    return this.el.acts.querySelector<SVGGElement>(`.field.${a}`)!;
+  }
+  private focusField(a: string | null) {
+    for (const f of ORDER) this.field(f).classList.toggle('focus', f === a);
+  }
+
   private click(e: Event) {
     const t = e.target as HTMLElement;
     const hit = (sel: string) => t.closest<HTMLElement>(sel);
@@ -105,8 +153,6 @@ export class Hud {
     if ((b = hit('[data-tab]'))) return this.on.tab(b.dataset.tab!);
     if ((b = hit('[data-act]'))) return this.on.act(b.dataset.act as Action);
     if (hit('[data-el=undo]')) return this.on.undo();
-    if (hit('[data-open]')) return this.on.openPack();
-    if (hit('[data-reveal]')) return this.on.reveal();
     if (hit('[data-el=snd]')) {
       const muted = this.on.mute();
       this.el.snd.setAttribute('aria-pressed', String(!muted));
@@ -135,7 +181,7 @@ export class Hud {
     }
   }
 
-  /** Redraw the bars from the store and the given state. Cheap; call after anything changes. */
+  /** Redraw from the store and the given state. Cheap; call after anything changes. */
   update(state: HudState = this.state) {
     this.state = state;
     const { store, el } = this;
@@ -145,41 +191,52 @@ export class Hud {
     el.tabs.innerHTML = deck.projects
       .map((p) => {
         const left = store.remaining(p.id);
-        const total = store.all(p.id).length;
-        return `<button class="tab" role="tab" data-tab="${esc(p.id)}" aria-selected="${p.id === cur}" aria-label="${esc(p.name)}, ${left ? plural(left, 'card') + ' left' : 'all decided'}">${esc(p.name)}<span class="tc${left ? '' : ' done'}">${left ? left : total ? '✓' : '0'}</span></button>`;
+        return `<button class="pack${left ? '' : ' done'}" role="tab" data-tab="${esc(p.id)}" aria-selected="${p.id === cur}" aria-label="${esc(p.name)}, ${left ? plural(left, 'card') + ' left' : 'all decided'}">${esc(p.name)}<span class="left">${left || '✓'}</span></button>`;
       })
       .join('');
+    el.tabs.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
     const inCards = state.phase === 'cards';
+    const ready = inCards && !!state.card && state.ready;
     const gh = el.gh as HTMLAnchorElement;
-    const url = state.card && state.ready ? prUrl(deck, state.card) : '';
+    const url = ready ? prUrl(deck, state.card!) : '';
     gh.hidden = !url;
     if (url) {
       gh.href = url;
       gh.setAttribute('aria-label', `Open #${state.card!.number} on GitHub`);
     }
 
-    // the one thing to do next
-    const showActs = inCards && !!state.card && state.ready;
-    el.acts.hidden = !showActs;
-    el.hint.hidden = showActs;
-    if (showActs) {
-      const merge = el.acts.querySelector<HTMLButtonElement>('[data-act=merge]')!;
-      const can = store.canMerge(state.card!);
-      merge.disabled = !can;
-      merge.title = can ? '' : flagFor(state.card!)?.text ?? '';
-    } else if (state.phase === 'sealed') {
-      el.hint.innerHTML = '<span>Swipe across the top to open</span><kbd>or press Enter</kbd>';
-    } else if (inCards && state.waiting) {
-      el.hint.textContent = 'This one glows. Tap to turn it over.';
-    } else el.hint.textContent = '';
-    if (state.phase === 'done' || state.phase === 'dawn') el.hint.hidden = true;
+    // the printed layout: every field shows its pile; it only takes a card when one is face up
+    const showLayout = state.phase === 'sealed' || state.phase === 'opening' || inCards;
+    el.acts.hidden = !showLayout;
+    el.acts.classList.toggle('asleep', !ready);
+    for (const a of ORDER) {
+      const btn = el.acts.querySelector<HTMLButtonElement>(`.hit[data-act=${a}]`)!;
+      const n = store.count(cur, a);
+      let blockedBy = '';
+      if (ready && a === 'merge' && !store.canMerge(state.card!)) {
+        const c = state.card!;
+        blockedBy = c.checks === 'fail' ? 'Checks failed' : c.checks === 'running' ? 'Checks running' : 'Needs a rebase';
+      }
+      btn.disabled = !ready || !!blockedBy;
+      btn.title = blockedBy ? flagFor(state.card!)?.text ?? '' : '';
+      btn.setAttribute('aria-label', `${NAME[a]}${blockedBy ? `, unavailable: ${blockedBy}` : ''}. ${plural(n, 'card')} here so far.`);
+      this.field(a).classList.toggle('blocked', !!blockedBy);
+      const count = el.acts.querySelector(`[data-count=${a}]`)!;
+      count.textContent = blockedBy || (n ? String(n) : '');
+    }
+
+    el.hint.textContent =
+      state.phase === 'sealed' ? 'Swipe across the top of the pack to tear it open'
+      : inCards && state.waiting ? 'This one glows. Tap it to turn it over.'
+      : '';
+    el.hint.hidden = !el.hint.textContent;
 
     el.undo.hidden = !store.canUndo || state.phase === 'opening' || state.phase === 'dawn';
     const pending = store.pending().length;
-    el.send.hidden = !pending || state.phase === 'dawn';
-    el.send.textContent = store.allDecided() ? `Send ${plural(pending, 'decision')}` : `Review ${pending}`;
-    el.send.classList.toggle('wait', !store.allDecided());
+    el.send.hidden = !pending || state.phase === 'dawn' || state.phase === 'done';
+    el.send.textContent = store.allDecided() ? `Send ${pending}` : `Review ${pending}`;
+    el.bottom.classList.toggle('away', state.phase === 'done' || state.phase === 'dawn');
 
     // what a screen reader gets instead of the picture
     const c = state.card;
@@ -188,38 +245,49 @@ export class Hud {
       : '';
   }
 
-  // ---- the summary once a pack is decided ----
+  /** While he drags a card: how far it leans toward a field, 0..1. */
+  lean(action: Action | null, strength: number, blocked = false) {
+    for (const a of ORDER) {
+      const g = this.field(a);
+      g.style.setProperty('--lean', a === action ? String(Math.min(1, Math.max(0, strength)) * (blocked ? 0.25 : 1)) : '0');
+    }
+  }
+  lit(action: Action | null) {
+    for (const a of ORDER) this.field(a).classList.toggle('lit', a === action);
+  }
+
+  // ---- the piles, once a pack is decided ----
   showSummary(project: string) {
     const { store } = this;
     const p = store.deck.projects.find((x) => x.id === project);
+    const box = this.el.summary;
     if (!p) {
-      // no open PRs in his name at all
-      this.el.summary.innerHTML = `<h2>Nothing to decide</h2><p class="sum">You have no open pull requests. New ones show up here as Claude opens them.</p>`;
-      this.el.summary.hidden = false;
+      box.innerHTML = `<h2>Nothing to decide</h2><p class="said">You have no open pull requests. New ones appear here as Claude opens them.</p>`;
+      box.hidden = false;
       return;
     }
-    const all = [...store.all(project)].sort((a, b) => b.rank - a.rank || a.number - b.number);
     const next = store.deck.projects.find((x) => x.id !== project && store.remaining(x.id) > 0);
     const pending = store.pending().length;
-    const counts = (['merge', 'changes', 'close'] as Action[])
-      .map((a) => [a, store.count(project, a)] as const)
-      .filter(([, n]) => n)
-      .map(([a, n]) => `<span class="${a}"><b>${n}</b>${a === 'merge' ? 'to merge' : a === 'changes' ? 'sent back' : 'to close'}</span>`)
-      .join('');
-    this.el.summary.innerHTML = all.length
-      ? `<h2>${esc(p.name)}, decided</h2>
-<p class="sum">${counts}</p>
-<div class="grid">${all
-          .map((pr) => {
-            const d = store.decisions.get(pr.key)!;
-            return `<button class="mini ${d.action}${d.sent ? ' sent' : ''}" style="--c:${TIER[pr.rank].accent}" data-reopen="${esc(pr.key)}" aria-label="#${pr.number}, ${TIER[pr.rank].label}, ${PAST[d.action]}: ${esc(pr.title)}. Decide again"${d.sent ? ' disabled' : ''}><img alt="" src="${this.on.thumb(pr)}"><span class="num">#${pr.number}</span><span class="st">${PAST[d.action]}</span></button>`;
-          })
-          .join('')}</div>
-<p class="note">${pending ? 'Tap a card to decide on it again. Nothing has reached GitHub yet.' : 'These are sent.'}</p>
-<div class="cta">${next ? `<button class="big" data-next="${esc(next.id)}">Open the ${esc(next.name)} pack</button>` : ''}${pending ? `<button class="big${next ? ' quiet' : ''}" data-review>${next ? 'Review' : `Send ${plural(pending, 'decision')}`}</button>` : ''}</div>`
-      : `<h2>${esc(p.name)}</h2><p class="sum">This pack is empty.</p><div class="cta">${next ? `<button class="big" data-next="${esc(next.id)}">Open the ${esc(next.name)} pack</button>` : ''}</div>`;
-    this.el.summary.hidden = false;
-    this.el.summary.scrollTop = 0;
+    const all = store.all(project);
+    const piles = (['merge', 'changes', 'close'] as Action[])
+      .map((a) => [a, all.filter((pr) => store.decisions.get(pr.key)?.action === a).sort((x, y) => y.rank - x.rank || x.number - y.number)] as const)
+      .filter(([, prs]) => prs.length);
+    const said = piles.map(([a, prs]) => `${prs.length} ${a === 'merge' ? 'to merge' : a === 'changes' ? 'sent back' : 'to close'}`).join(', ');
+    box.innerHTML = `<h2>${esc(p.name)}</h2>
+<p class="said">${said}. ${pending ? 'Tap a card to decide again. Nothing has reached GitHub yet.' : 'All sent.'}</p>
+${piles
+  .map(
+    ([a, prs]) => `<div class="pile ${a}"><h3>${PILE[a]}<span>${prs.length}</span></h3><div class="fan">${prs
+      .map((pr, i) => {
+        const d = store.decisions.get(pr.key)!;
+        return `<button class="mini" style="--i:${i};--y:${(i % 2) * 3}px" data-reopen="${esc(pr.key)}" aria-label="#${pr.number}, ${TIER[pr.rank].label}: ${esc(pr.title)}. ${d.sent ? 'Sent' : 'Decide again'}"${d.sent ? ' disabled' : ''}><img alt="" src="${this.on.thumb(pr)}"></button>`;
+      })
+      .join('')}</div></div>`,
+  )
+  .join('')}
+<div class="next">${next ? `<button class="field-btn primary" data-next="${esc(next.id)}">Open ${esc(next.name)}</button>` : ''}${pending ? `<button class="field-btn${next ? '' : ' primary'}" data-review>${next ? `Review ${pending}` : `Send ${pending}`}</button>` : ''}</div>`;
+    box.hidden = false;
+    box.scrollTop = 0;
   }
   hideSummary() {
     this.el.summary.hidden = true;
@@ -227,7 +295,7 @@ export class Hud {
 
   showDawn(sent: number) {
     const sample = this.store.deck.sample;
-    this.el.dawn.innerHTML = `<h2>All sent</h2><p>${sample ? `These were sample cards, so nothing went anywhere.` : `${plural(sent, 'decision')} sent. Claude takes it from here on GitHub.`}</p>${sample ? '<button class="big" data-again>Play the sample again</button>' : ''}`;
+    this.el.dawn.innerHTML = `<h2>All sent</h2><p>${sample ? 'These were sample cards, so nothing went anywhere.' : `${plural(sent, 'decision')} made on GitHub.`}</p>${sample ? '<button class="field-btn primary" data-again>Play the sample again</button>' : ''}`;
     this.el.dawn.hidden = false;
     this.el.summary.hidden = true;
   }
@@ -244,16 +312,12 @@ export class Hud {
     void b.offsetWidth;
     b.classList.add('on');
   }
-  lit(action: Action | null) {
-    this.el.acts.querySelectorAll<HTMLElement>('.act').forEach((b) => b.classList.toggle('lit', b.dataset.act === action));
-  }
   toast(msg: string) {
     const t = this.el.toast;
     t.textContent = msg;
     t.classList.add('on');
     clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => t.classList.remove('on'), 2600);
-    this.say(msg);
+    this.toastTimer = window.setTimeout(() => t.classList.remove('on'), 3200);
   }
   say(msg: string) {
     this.el.live.textContent = msg;
@@ -280,29 +344,33 @@ export class Hud {
   openChanges(pr: PR) {
     const pre = pr.checks === 'fail' ? `Fix the failing check: ${pr.checksNote}` : '';
     this.openSheet('changes', `<h2 id="sheet-title">Send #${pr.number} back</h2>
-<p class="sub">Claude reworks it with your note and it comes back as a new card.</p>
+<p class="sub">Say what should change. Claude reworks it and it returns as a new card.</p>
 <label class="sr" for="note">What should change</label>
 <textarea id="note" placeholder="What should change?">${esc(pre)}</textarea>
 <div class="sugs">${SUGGESTIONS.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-<div class="row"><button class="big quiet" data-shut>Keep it in hand</button><button class="big go" data-sendback="${esc(pr.key)}">Send back<kbd aria-hidden="true">↑</kbd></button></div>`);
+<div class="row"><button class="field-btn" data-shut>Keep it</button><button class="field-btn primary changes" data-sendback="${esc(pr.key)}">Send back</button></div>`);
   }
   openReview() {
     const { store } = this;
     const pending = store.pending();
     const sample = store.deck.sample;
     const left = store.deck.prs.length - store.decisions.size;
-    const order: Action[] = ['merge', 'changes', 'close'];
-    const rows = [...pending]
-      .sort((a, b) => order.indexOf(a.decision.action) - order.indexOf(b.decision.action) || b.pr.rank - a.pr.rank)
-      .map(({ pr, decision }) => `<li><span class="v ${decision.action}">${PAST[decision.action]}</span><span class="t"><b>#${pr.number}</b>${esc(pr.title)}</span>${decision.note ? `<span class="n">${esc(decision.note)}</span>` : ''}</li>`)
+    const groups = (['merge', 'changes', 'close'] as Action[])
+      .map((a) => [a, pending.filter((x) => x.decision.action === a).sort((x, y) => y.pr.rank - x.pr.rank)] as const)
+      .filter(([, xs]) => xs.length)
+      .map(
+        ([a, xs]) => `<div class="group ${a}"><h3>${PILE[a]}<span>${xs.length}</span></h3><ul>${xs
+          .map(({ pr, decision }) => `<li><span class="num">#${pr.number}</span><span class="t">${esc(pr.title)}</span>${decision.note ? `<span class="n">${esc(decision.note)}</span>` : ''}</li>`)
+          .join('')}</ul></div>`,
+      )
       .join('');
-    this.openSheet('review', `<h2 id="sheet-title">${plural(pending.length, 'decision')}</h2>
-<p class="sub">${left ? `${plural(left, 'card')} still undecided. ` : ''}Nothing changes on GitHub until you send these.</p>
-<ul class="list">${rows}</ul>
-<p class="status" role="status">${sample ? 'These are sample cards: sending only plays the ending.' : 'Claude applies them on GitHub once they are sent.'}</p>
-<div class="row"><button class="big quiet" data-copy>Copy</button>${sample ? '<button class="big" data-go>Finish the sample</button>' : `<button class="big" data-go>Send ${plural(pending.length, 'decision')}</button>`}</div>`);
+    this.openSheet('review', `<h2 id="sheet-title">Send ${plural(pending.length, 'decision')}</h2>
+<p class="sub">${left ? `${plural(left, 'card')} still undecided. ` : ''}${sample ? 'These are sample cards, so sending only plays the ending.' : 'Nothing changes on GitHub until you send.'}</p>
+<div class="groups">${groups}</div>
+<p class="status" role="status"></p>
+<div class="row"><button class="field-btn" data-copy>Copy as text</button><button class="field-btn primary" data-go>${sample ? 'Finish the sample' : `Send ${pending.length}`}</button></div>`);
   }
   sendFailed() {
-    this.status('These were not saved. Check your connection and send again, or copy them into your chat with Claude.');
+    this.status('Nothing was sent: GitHub could not be reached. Send again, or copy them into your chat with Claude.');
   }
 }

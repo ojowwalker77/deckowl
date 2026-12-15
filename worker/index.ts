@@ -50,12 +50,20 @@ function page(title: string, body: string, status = 200, headers: Record<string,
   return withHeaders(
     new Response(
       `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0d090c"><title>${esc(title)}</title>
-<style>html,body{margin:0;height:100%;background:#0d090c;color:#f4ead9;font:500 18px/1.4 Georgia,serif}
-main{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box}
-h1{margin:0 0 8px;font-size:44px;letter-spacing:.01em}h1 b{color:#ff8f55;font-weight:inherit}p{margin:0 0 26px;color:#b3a699;max-width:30ch}
-a.go{display:inline-block;padding:14px 26px;border-radius:14px;background:linear-gradient(180deg,#ffa468,#e2622c);color:#1d0a04;text-decoration:none;font-weight:700}
-a.go:focus-visible{outline:2px solid #ff8f55;outline-offset:4px}</style></head>
+<meta name="theme-color" content="#0d1d12"><title>${esc(title)}</title>
+<style>
+@font-face{font-family:Print;src:url(/signin/print.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Body;src:url(/signin/body.woff2) format("woff2");font-display:swap}
+html,body{margin:0;height:100%;color:#f2e8d2;font:500 17px/1.4 Body,"Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(ellipse at 50% 42%,rgba(6,16,9,.15),rgba(6,16,9,.85) 75%),url(/signin/felt.webp) center/cover,#0d1d12}
+main{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+h1{margin:0;font:500 clamp(64px,19vw,104px)/1 Print,Georgia,serif}
+p{margin:10px auto 34px;color:#b9b29b;max-width:28ch;text-wrap:balance}
+a.go{display:inline-block;padding:15px 28px;font:500 24px/1 Print,Georgia,serif;color:#f2e8d2;text-decoration:none;
+  border:1px solid #d6b26a;background:rgba(214,178,106,.16);box-shadow:inset 0 0 0 4px transparent,inset 0 0 0 5px rgba(214,178,106,.4);border-radius:3px}
+a.go:focus-visible{outline:1.5px solid #d6b26a;outline-offset:5px}
+code{font-size:.9em;color:#f2e8d2}
+</style></head>
 <body><main><div>${body}</div></main></body></html>`,
       { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } },
     ),
@@ -96,7 +104,7 @@ async function callback(req: Request, env: Env): Promise<Response> {
   const expected = readCookie(req, STATE) ?? '';
   const clear = cookie(STATE, '', 0);
   if (!code || !state || !expected || !same(state, expected)) {
-    return page('DeckOwl', `<h1>Deck<b>Owl</b></h1><p>That sign-in link expired. Start again.</p><a class="go" href="/login">Sign in with GitHub</a>`, 400, { 'set-cookie': clear });
+    return page('DeckOwl', `<h1>DeckOwl</h1><p>That sign-in link expired. Start again.</p><a class="go" href="/login">Sign in with GitHub</a>`, 400, { 'set-cookie': clear });
   }
   const res = await fetch(`${env.GITHUB_WEB}/login/oauth/access_token`, {
     method: 'POST',
@@ -105,11 +113,11 @@ async function callback(req: Request, env: Env): Promise<Response> {
   });
   const tok = (await res.json().catch(() => ({}))) as { access_token?: string; error_description?: string };
   if (!tok.access_token) {
-    return page('DeckOwl', `<h1>Deck<b>Owl</b></h1><p>GitHub did not let you in${tok.error_description ? `: ${esc(tok.error_description)}` : ''}.</p><a class="go" href="/login">Try again</a>`, 400, { 'set-cookie': clear });
+    return page('DeckOwl', `<h1>DeckOwl</h1><p>GitHub did not let you in${tok.error_description ? `: ${esc(tok.error_description)}` : ''}.</p><a class="go" href="/login">Try again</a>`, 400, { 'set-cookie': clear });
   }
   const me = await new GitHub(env, tok.access_token).rest<{ login: string }>('GET', '/user');
   if (!allowed(env, me.login)) {
-    return page('DeckOwl', `<h1>Deck<b>Owl</b></h1><p>This deck belongs to someone else. You are signed in to GitHub as ${esc(me.login)}.</p>`, 403, { 'set-cookie': clear });
+    return page('DeckOwl', `<h1>DeckOwl</h1><p>This deck belongs to someone else. You are signed in to GitHub as ${esc(me.login)}.</p>`, 403, { 'set-cookie': clear });
   }
   const value = await seal({ login: me.login, token: tok.access_token, exp: Math.floor(Date.now() / 1000) + MONTH }, env.SESSION_SECRET!);
   const headers = new Headers({ location: '/' });
@@ -236,9 +244,10 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
     if (!configured(env)) {
-      return page('DeckOwl', `<h1>Deck<b>Owl</b></h1><p>Almost there. Run <code>npm run deploy</code> once more to connect GitHub.</p>`, 503);
+      return page('DeckOwl', `<h1>DeckOwl</h1><p>Almost there. Run <code>npm run deploy</code> once more to connect GitHub.</p>`, 503);
     }
     try {
+      if (path.startsWith('/signin/')) return withHeaders(await env.ASSETS.fetch(req), { 'cache-control': 'public, max-age=86400' });
       if (path === '/login') return login(req, env);
       if (path === '/auth/callback') return await callback(req, env);
       const s = await session(req, env);
@@ -246,7 +255,7 @@ export default {
       if (!s) {
         const accepts = req.headers.get('accept') ?? '';
         if (req.method === 'GET' && (path === '/' || accepts.includes('text/html'))) {
-          return page('DeckOwl', `<h1>Deck<b>Owl</b></h1><p>Every pull request in your name, one card at a time.</p><a class="go" href="/login">Sign in with GitHub</a>`);
+          return page('DeckOwl', `<h1>DeckOwl</h1><p>Your open pull requests, one card at a time.</p><a class="go" href="/login">Sign in with GitHub</a>`);
         }
         return withHeaders(new Response('Signed out', { status: 401 }));
       }

@@ -12,6 +12,11 @@ function sampleCards(): Plugin {
     // played only when the page runs without the worker (npm run dev)
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'cards.json', source: deck() });
+      // the sign-in page is served before sign-in, so it gets fixed names the worker knows
+      const file = (u: string) => readFileSync(new URL(u, import.meta.url));
+      this.emitFile({ type: 'asset', fileName: 'signin/felt.webp', source: file('./src/gl/table.webp') });
+      this.emitFile({ type: 'asset', fileName: 'signin/print.woff2', source: file('./node_modules/@fontsource/grenze-gotisch/files/grenze-gotisch-latin-500-normal.woff2') });
+      this.emitFile({ type: 'asset', fileName: 'signin/body.woff2', source: file('./node_modules/@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2') });
     },
     configureServer(server) {
       server.middlewares.use('/cards.json', (_req, res) => {
