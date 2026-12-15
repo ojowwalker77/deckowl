@@ -54,7 +54,7 @@ A PR card has: `key` (`owner/repo#n`), `project`, `number`, `rev`, `tier`, `rank
 
 ## The worker (`worker/`)
 
-- Sign-in: GitHub OAuth (scope `repo`). Only logins in `ALLOWED_LOGINS` (wrangler.jsonc) get a session. The session is a sealed, HttpOnly cookie; the GitHub token never reaches the page.
+- Sign-in: GitHub OAuth (scope `repo`). Anyone can sign in; each login gets its own deck (one Durable Object per login) and acts with its own token. A non-empty `ALLOWED_LOGINS` (wrangler.jsonc) limits who gets a session. The session is a sealed, HttpOnly cookie; the GitHub token never reaches the page.
 - Everything, the page's files included, is served only after sign-in.
 - Changing requests need the `x-deckowl: 1` header and a same-origin `Origin`.
 - Decisions live in a SQLite Durable Object per login (`worker/decks.ts`).

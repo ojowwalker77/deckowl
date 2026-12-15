@@ -9,8 +9,9 @@
   "durable_objects": { "bindings": [{ "name": "DECKS", "class_name": "Decks" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Decks"] }],
   "vars": {
-    // who may sign in: GitHub logins, comma-separated
-    "ALLOWED_LOGINS": "ojowwalker77",
+    // who may sign in: empty lets anyone with a GitHub account in, each with their own deck
+    // of their own PRs, acting with their own GitHub sign-in. To keep it private, list logins, comma-separated.
+    "ALLOWED_LOGINS": "",
     "GITHUB_API": "https://api.github.com",
     "GITHUB_WEB": "https://github.com"
   },

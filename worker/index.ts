@@ -8,8 +8,8 @@ export { Decks };
 export interface Env {
   ASSETS: Fetcher;
   DECKS: DurableObjectNamespace<Decks>;
-  /** comma-separated GitHub logins allowed in */
-  ALLOWED_LOGINS: string;
+  /** optional: comma-separated GitHub logins allowed in. Empty: anyone with a GitHub account, each with their own deck. */
+  ALLOWED_LOGINS?: string;
   GITHUB_API: string;
   GITHUB_WEB: string;
   GITHUB_CLIENT_ID?: string;
@@ -70,11 +70,14 @@ code{font-size:.9em;color:#f2e8d2}
   );
 }
 
-const allowed = (env: Env, login: string) =>
-  env.ALLOWED_LOGINS.split(',')
+/** Everyone gets in unless ALLOWED_LOGINS names who may. Each login has its own deck either way. */
+function allowed(env: Env, login: string): boolean {
+  const list = (env.ALLOWED_LOGINS ?? '')
+    .split(',')
     .map((s) => s.trim().toLowerCase())
-    .filter(Boolean)
-    .includes(login.toLowerCase());
+    .filter(Boolean);
+  return list.length === 0 || list.includes(login.toLowerCase());
+}
 
 const configured = (env: Env) => !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32);
 
@@ -117,7 +120,7 @@ async function callback(req: Request, env: Env): Promise<Response> {
   }
   const me = await new GitHub(env, tok.access_token).rest<{ login: string }>('GET', '/user');
   if (!allowed(env, me.login)) {
-    return page('DeckOwl', `<h1>DeckOwl</h1><p>This deck belongs to someone else. You are signed in to GitHub as ${esc(me.login)}.</p>`, 403, { 'set-cookie': clear });
+    return page('DeckOwl', `<h1>DeckOwl</h1><p>This DeckOwl is private. You are signed in to GitHub as ${esc(me.login)}.</p>`, 403, { 'set-cookie': clear });
   }
   const value = await seal({ login: me.login, token: tok.access_token, exp: Math.floor(Date.now() / 1000) + MONTH }, env.SESSION_SECRET!);
   const headers = new Headers({ location: '/' });
